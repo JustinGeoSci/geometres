@@ -19,6 +19,7 @@
 
 use crate::exact::kernel::orient;
 use crate::types::{Coord2d, CoordSeq, LineString, Lineal, MultiLineString};
+use alloc::vec::Vec;
 use arithmetica::Sign;
 
 /// The shared stretches of two line work inputs.

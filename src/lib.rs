@@ -1,34 +1,65 @@
 // src/lib.rs
 
 //! Exact, non-constructive computational geometry over `f64` coordinates.
+//!
+//! `geometres` provides validated geometry types, the complete DE-9IM matrix
+//! and the predicates read from it, validation that reports every
+//! invalidity, and measurements whose sign is certified and whose magnitude
+//! carries a documented bound. Every sign decision is an exact predicate from
+//! the `arithmetica` crate, so no predicate returns a plausible wrong answer
+//! on near-degenerate input. The name is the Greek *geōmétrēs*, a measurer
+//! of land.
+//!
+//! # Guarantees
+//!
+//! - **Every public function validates, decides a predicate exactly, or
+//!   returns a bounded quantity.** A quantity's sign is certified and its
+//!   magnitude has a documented bound ([`ops::area`], [`ops::length`],
+//!   [`accum::Accum`]).
+//! - **No public function returns a coordinate that is not an input
+//!   coordinate.** Selecting among input values is allowed; computing new
+//!   ones is not.
+//! - **Every value that exists is valid.** Each constructor validates, so a
+//!   value has passed its checks. The two checks construction leaves to
+//!   later are reported by [`ops::validity_issues`].
+//! - **No result depends on the platform's math library.** Every
+//!   floating-point function the crate calls comes from the `elementa`
+//!   crate and is correctly rounded.
+//!
+//! # What it does not do
+//!
+//! - **It constructs no coordinates.** Algorithms that do (the planar
+//!   arrangement, rounding to `f64`, overlay, offset, centroid, and
+//!   tessellation) are built on top of this crate and vouch for their results
+//!   with its primitives. The [`exact`], [`accum`], and [`codec`] modules are
+//!   the public surface they use.
+//! - **It knows no formats.** It takes coordinates as `f64` values and
+//!   returns geometric results, with no knowledge of GIS file formats,
+//!   coordinate reference systems, or geographic features.
+//!
+//! # `no_std` with `alloc`
+//!
+//! The library needs only `core` and `alloc`. The `unstable-counters` diagnostic
+//! feature, outside semver, needs `std`.
 
+#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(clippy::unwrap_used)]
 #![warn(missing_docs)]
+#![warn(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    clippy::alloc_instead_of_core
+)]
 
-//! Provides the validated geometry types, exact DE-9IM topological
-//! predicates, validation, and certified measurements, backed by adaptive
-//! floating-point arithmetic from the `arithmetica` crate.
-//!
-//! # What this crate does, and what it does not
-//!
-//! Every public function does one of three things: it validates, it decides
-//! a predicate exactly, or it returns a quantity whose sign is certified and
-//! whose magnitude has a documented bound ([`ops::area`], [`ops::length`],
-//! [`accum::Accum`]). No public function returns a coordinate that is not an
-//! input coordinate.
-//!
-//! Algorithms that construct new coordinates (the planar arrangement,
-//! rounding to `f64`, overlay, offset, centroid, tessellation) are built on
-//! top of this crate and vouch their results with its primitives. The
-//! [`exact`], [`accum`] and [`codec`] modules are the public surface they use.
-//!
-//! # Format neutrality
-//!
-//! This crate takes coordinates as `f64` values and returns geometric
-//! results. It has no knowledge of GIS file formats, coordinate reference
-//! systems, or geographic features.
+extern crate alloc;
+// Only the unstable counters need `std`, for their per-thread state; every
+// other build of the library links `core` and `alloc` alone. Nothing else in
+// the library may name `std`, and `clippy.toml` and the crate's `std` lints
+// hold it to that.
+#[cfg(feature = "unstable-counters")]
+extern crate std;
 
 /// Increments a counter of the `counters` module by one, or by `$n`, on the
 /// calling thread.
@@ -70,6 +101,8 @@ pub mod __counters_absent_check {}
 pub mod error;
 pub mod exact;
 pub mod index;
+mod minmax;
+mod once;
 pub mod ops;
 pub mod predicates;
 pub mod prepared;

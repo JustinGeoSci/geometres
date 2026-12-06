@@ -62,6 +62,7 @@ use crate::exact::kernel::{
     RingPlacement, contact_witness, place_ring, ring_touch_points, same_point_set,
 };
 use crate::types::{Coord2d, LinearRing};
+use alloc::vec::Vec;
 
 use super::ValidityIssue;
 

@@ -2,8 +2,6 @@
 
 //! Open coordinate-sequence geometry (`LineString`).
 
-use std::sync::OnceLock;
-
 use crate::GeometryError;
 use crate::types::coord::{Bbox, Coord2d, CoordSeq, bbox_of, check_coords};
 
@@ -25,18 +23,18 @@ use crate::types::coord::{Bbox, Coord2d, CoordSeq, bbox_of, check_coords};
 /// - No coordinate value is NaN or infinite.
 /// - No two consecutive vertices are identical.
 ///
-/// # The cached box
+/// # The kept box
 ///
-/// A line string keeps its bounding box once it is first asked for, so the
-/// operations that screen a line by its box pay the pass over its vertices
-/// once per line, not once per call. It is computed on first use, not at
-/// construction, so building lines costs nothing more. The box is a
-/// function of the coordinates; it takes no part in equality or in the
-/// `Debug` output, which are those of the coordinates alone.
+/// A line string computes its bounding box when it is built and keeps it,
+/// so the operations that screen a line by its box read two plain words
+/// each time rather than pass over the vertices. Building a line pays that
+/// one pass. The box is a function of the coordinates; it takes no part in
+/// equality or in the `Debug` output, which are those of the coordinates
+/// alone.
 #[derive(Clone)]
 pub struct LineString {
     coords: CoordSeq,
-    bbox: OnceLock<Bbox>,
+    bbox: Bbox,
 }
 
 impl PartialEq for LineString {
@@ -46,7 +44,7 @@ impl PartialEq for LineString {
 }
 
 // The box is derived from the coordinates and left out on purpose, so the
-// output is the coordinates' alone, as it was before the box was cached.
+// output is the coordinates' alone, as it was before the box was kept.
 #[allow(clippy::missing_fields_in_debug)]
 impl core::fmt::Debug for LineString {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -64,8 +62,8 @@ impl LineString {
     pub(crate) fn from_valid(coords: CoordSeq) -> Self {
         debug_assert!(coords.len() >= 2);
         Self {
+            bbox: bbox_of(coords.as_slice()),
             coords,
-            bbox: OnceLock::new(),
         }
     }
 
@@ -93,15 +91,15 @@ impl LineString {
             });
         }
         Ok(Self {
+            bbox: bbox_of(coords.as_slice()),
             coords,
-            bbox: OnceLock::new(),
         })
     }
 
-    /// The box `(min_x, min_y, max_x, max_y)` over every vertex, computed on
-    /// first use and kept.
+    /// The box `(min_x, min_y, max_x, max_y)` over every vertex, kept from
+    /// construction.
     pub(crate) fn bbox(&self) -> Bbox {
-        *self.bbox.get_or_init(|| bbox_of(self.coords.as_slice()))
+        self.bbox
     }
 
     /// Return a reference to the underlying coordinate sequence.

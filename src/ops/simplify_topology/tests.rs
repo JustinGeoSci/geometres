@@ -33,10 +33,12 @@
 use super::sealed::{Flat, Sealed};
 use super::*;
 use crate::exact::kernel::{RingLocation, locate_in_ring};
+use crate::ops::simplify::beyond;
 use crate::ops::validate::ValidityIssue;
 use crate::ops::{is_simple, validity_issues};
 use crate::predicates::relate;
 use crate::types::{MultiPoint, Point};
+use elementa::f64::{midpoint, round};
 
 // ===========================================================================
 // Helpers
@@ -166,10 +168,9 @@ fn check_chain(inp: &[Coord2d], out: &[Coord2d], closed: bool, tol: f64, what: &
     for (a, b) in spans {
         let (u, w) = (inp[a % n], inp[b % n]);
         for m in a + 1..b {
-            let d = segment_distance(inp[m % n], u, w).unwrap();
             assert!(
-                d <= tol,
-                "{what}: removed vertex {:?} is {d} from its chord",
+                !beyond(inp[m % n], u, w, tol),
+                "{what}: removed vertex {:?} is beyond {tol} of its chord, exactly",
                 inp[m % n]
             );
         }
@@ -638,8 +639,8 @@ fn star(r: &mut Rng, cx: f64, cy: f64, r0: f64, r1: f64) -> Vec<Coord2d> {
         let t = (i as f64 + 0.3 * (r.below(3) as f64)) / k as f64 * core::f64::consts::TAU;
         let rad = r0 + (r1 - r0) * (r.below(100) as f64 / 100.0);
         let p = c(
-            ((cx + rad * t.cos()) * 2.0).round() / 2.0,
-            ((cy + rad * t.sin()) * 2.0).round() / 2.0,
+            round((cx + rad * elementa::f64::cos(t)) * 2.0) / 2.0,
+            round((cy + rad * elementa::f64::sin(t)) * 2.0) / 2.0,
         );
         if v.last() != Some(&p) && v.first() != Some(&p) {
             v.push(p);
@@ -674,7 +675,7 @@ fn gen_polygon(r: &mut Rng, cx: f64, cy: f64) -> Polygon {
                 // edge: exact, since the grid's midpoints are representable.
                 let e = r.below(ext.len() as u64) as usize;
                 let (a, b) = (ext[e], ext[(e + 1) % ext.len()]);
-                h[0] = c(f64::midpoint(a.x, b.x), f64::midpoint(a.y, b.y));
+                h[0] = c(midpoint(a.x, b.x), midpoint(a.y, b.y));
             }
             holes.push(h);
         }

@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn from_points_of_nothing_is_none() {
-        assert_eq!(Envelope::from_points(std::iter::empty()), Ok(None));
+        assert_eq!(Envelope::from_points(core::iter::empty()), Ok(None));
     }
 
     #[test]

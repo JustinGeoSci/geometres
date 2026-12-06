@@ -51,7 +51,9 @@
 //! `O(n·m)` for `n` line segments and `m` ring edges per event, which is
 //! adequate for validation-grade use and matches the naive `is_simple` check.
 
-use std::cmp::Ordering;
+use crate::minmax::{fmax, fmin};
+use alloc::{vec, vec::Vec};
+use core::cmp::Ordering;
 
 use arithmetica::Sign;
 
@@ -71,7 +73,7 @@ use crate::types::{Coord2d, LineString, LinearRing, Polygon};
 
 /// Iterate over the exterior ring followed by every hole.
 pub fn rings(poly: &Polygon) -> impl Iterator<Item = &LinearRing> {
-    std::iter::once(poly.exterior()).chain(poly.holes().iter())
+    core::iter::once(poly.exterior()).chain(poly.holes().iter())
 }
 
 /// Exact location of `p` relative to `poly`.
@@ -223,15 +225,15 @@ fn covered_by_segments(
     segments: impl Iterator<Item = (Coord2d, Coord2d)>,
 ) -> bool {
     let along = |c: Coord2d| if a.x == b.x { c.y } else { c.x };
-    let (lo, hi) = (along(a).min(along(b)), along(a).max(along(b)));
+    let (lo, hi) = (fmin(along(a), along(b)), fmax(along(a), along(b)));
 
     let mut intervals: Vec<(f64, f64)> = Vec::new();
     for (c, d) in segments {
         if orient(a, b, c) != Sign::Zero || orient(a, b, d) != Sign::Zero {
             continue;
         }
-        let ilo = along(c).min(along(d)).max(lo);
-        let ihi = along(c).max(along(d)).min(hi);
+        let ilo = fmax(fmin(along(c), along(d)), lo);
+        let ihi = fmin(fmax(along(c), along(d)), hi);
         if ilo < ihi {
             intervals.push((ilo, ihi));
         }
@@ -243,7 +245,7 @@ fn covered_by_segments(
         if ilo > reach {
             return false;
         }
-        reach = reach.max(ihi);
+        reach = fmax(reach, ihi);
         if reach >= hi {
             return true;
         }
@@ -466,7 +468,7 @@ pub struct SegmentEvent {
     /// Where the event lies.
     pub at: EventAt,
     /// The location of the open stretch from this event to the next one (or
-    /// to the segment's end), in the polygon: interior, boundary or exterior.
+    /// to the segment's end), in the polygon: interior, boundary, or exterior.
     pub ahead: Location,
 }
 
@@ -592,7 +594,7 @@ fn mark(out: &mut [[bool; 3]; 2], row: usize, loc: Location) {
 /// boundary; the boundary of B is every part's rings, topologically):
 ///
 /// - **Stretches.** `II`, `IB`, `IE` are `Line` if a positive-length piece of
-///   the line lies in B's interior, boundary or exterior.
+///   the line lies in B's interior, boundary, or exterior.
 /// - **Points.** Otherwise a cell is `Point` if an isolated point of the
 ///   line's interior has that location in B. The candidates are exactly the
 ///   points where something happens: a line vertex that is not a boundary
@@ -666,8 +668,8 @@ pub(crate) fn lines_polygon_matrix<A: AreaOperand + ?Sized>(
             w = Some(match w {
                 None => (v, v),
                 Some((lo, hi)) => (
-                    Coord2d::new(lo.x.min(v.x), lo.y.min(v.y)),
-                    Coord2d::new(hi.x.max(v.x), hi.y.max(v.y)),
+                    Coord2d::new(fmin(lo.x, v.x), fmin(lo.y, v.y)),
+                    Coord2d::new(fmax(hi.x, v.x), fmax(hi.y, v.y)),
                 ),
             });
         }
@@ -717,8 +719,8 @@ pub(crate) fn collinear_overlap(a: Coord2d, b: Coord2d, c: Coord2d, d: Coord2d) 
         return false;
     }
     let along = |p: Coord2d| if a.x == b.x { p.y } else { p.x };
-    let lo = along(a).min(along(b)).max(along(c).min(along(d)));
-    let hi = along(a).max(along(b)).min(along(c).max(along(d)));
+    let lo = fmax(fmin(along(a), along(b)), fmin(along(c), along(d)));
+    let hi = fmin(fmax(along(a), along(b)), fmax(along(c), along(d)));
     lo < hi
 }
 

@@ -6,11 +6,11 @@
 //!
 //! An index **filters candidates**. [`PartIndex::candidates`] returns every
 //! part whose box meets a window; [`EdgeIndex::candidates`] returns every
-//! ring edge whose box meets it. Neither decides anything geometric: the
+//! ring edge whose box meets it. Neither decides anything geometric; the
 //! caller tests each candidate exactly, with this crate's predicates or
 //! its own arrangement. The index's one obligation is therefore **no false
-//! negatives**: nothing whose box meets the window is left out. It meets that
-//! obligation exactly, because:
+//! negatives**, so nothing whose box meets the window is left out. It meets
+//! that obligation exactly, because:
 //!
 //! 1. every entry's box contains its geometry: a part's box is its exterior
 //!    ring's envelope, which contains the holes too (`Polygon::new` checks
@@ -23,15 +23,15 @@
 //!
 //! The argument in full, and the tests that attack each condition, are in
 //! `situs`, the crate that holds the tree. This module never names it in a
-//! public signature: the API is typed in [`Envelope`], [`Polygon`] and
-//! `usize`, and the one private module `seam` converts (ADR-31). An
+//! public signature. The API is typed in [`Envelope`], [`Polygon`], and
+//! `usize`, and the one private module `seam` converts. An
 //! `Envelope` and a `situs` box have the same validity rules, so the
 //! conversion has no failure path; the seam's property tests hold that in
 //! place.
 //!
 //! # Candidates are exactly the entries whose boxes meet the window
 //!
-//! Not a superset: a leaf entry is reported only after its own box is
+//! It is not a superset. A leaf entry is reported only after its own box is
 //! tested. So a caller may rely on `candidates` returning precisely the
 //! parts, or edges, whose boxes intersect the window (closed, so touching
 //! counts), in an order that is deterministic but not meaningful.
@@ -54,6 +54,7 @@ pub(crate) use seam::{BoxIndex, SegmentIndex};
 
 use crate::error::GeometryError;
 use crate::types::{Coord2d, Envelope, Polygon};
+use alloc::vec::Vec;
 
 #[cfg(test)]
 mod tests;

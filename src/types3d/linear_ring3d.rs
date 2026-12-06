@@ -47,7 +47,7 @@ impl LinearRing3d {
     ///   infinite; `axis` is `0` for x, `1` for y, `2` for z.
     /// - [`GeometryError::InsufficientVertices`] if fewer than 3 vertices
     ///   remain after stripping, counted before repeats are checked (so
-    ///   `[a, b, b]` is a [`ConsecutiveDuplicateVertices`] error).
+    ///   `[a, b, b]` is a [`ConsecutiveDuplicateVertices`](GeometryError::ConsecutiveDuplicateVertices) error).
     /// - [`GeometryError::ConsecutiveDuplicateVertices`] if any consecutive
     ///   pair, including the wrap-around pair, is identical.
     pub fn new(coords: CoordSeq3d) -> Result<Self, GeometryError> {
@@ -286,6 +286,6 @@ mod tests {
         .unwrap();
         let n = ring.newell_normal();
         assert_eq!(n[2], 0.0);
-        assert_eq!(n[1].abs(), 2.0);
+        assert_eq!(elementa::f64::fabs(n[1]), 2.0);
     }
 }

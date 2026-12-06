@@ -3,24 +3,22 @@
 //! Native binary serialization for `geometres` types.
 //!
 //! This module is the authoritative definition of a serialized `geometres`
-//! value. It replaces the crate's former optional derive-based
-//! serialization, and the format described here is part of the crate's
-//! public contract.
+//! value, and the format described here is part of the crate's public
+//! contract.
 //!
 //! # Why a native format
 //!
-//! Not dependency count: the previous mechanism was already optional, so the
-//! shipped graph was clean. The properties wanted are **deterministic encoding,
-//! low allocation overhead, a byte-slice interface with no I/O, and a path to
-//! compact or zero-copy representations**, and no single off-the-shelf format
-//! crate provides all four.
+//! The properties wanted are **deterministic encoding, low allocation
+//! overhead, a byte-slice interface with no I/O, and a path to compact or
+//! zero-copy representations**, and no single off-the-shelf format crate
+//! provides all four.
 //!
-//! # The four guarantees
+//! # Guarantees
 //!
 //! **Deterministic.** The same value produces byte-identical output on every
-//! run, platform and build. No map iteration, no hash seeding, no float
-//! formatting: every `f64` is written with [`f64::to_le_bytes`] and read with
-//! [`f64::from_le_bytes`], never through a decimal representation.
+//! run, platform, and build. There is no map iteration, no hash seeding, and
+//! no float formatting; every `f64` is written with [`f64::to_le_bytes`] and
+//! read with [`f64::from_le_bytes`], never through a decimal representation.
 //!
 //! **Round-trip exact.** Decoding an encoding yields a `PartialEq`-equal value,
 //! `f64` bit patterns included. A coordinate that comes back with different
@@ -28,18 +26,18 @@
 //!
 //! **Validating on decode.** Every geometry is rebuilt through its public
 //! constructor (`Point::new`, `LineString::new`, `LinearRing::new`,
-//! `Polygon::new`, `MultiPolygon::new`, `GeometryCollection::new` and the 3D
+//! `Polygon::new`, `MultiPolygon::new`, `GeometryCollection::new`, and the 3D
 //! counterparts), and the constructor's error is propagated. No type is ever
 //! assembled field-by-field from bytes. `Point`'s field is private so that
 //! deserialization cannot bypass `Point::new`, and this decoder honors that.
 //! **A malformed or hostile byte stream produces a [`CodecError`], never an
 //! invalid geometry and never a panic.** `Coord2d` and `CoordSeq` are
-//! coordinate values rather than geometries: like their constructors, their
-//! decoders accept any `f64`, NaN and infinity included.
+//! coordinate values rather than geometries, so like their constructors,
+//! their decoders accept any `f64`, NaN and infinity included.
 //!
 //! **No I/O.** Encoding appends to a `Vec<u8>` and decoding reads a `&[u8]`;
-//! nothing here uses `std::io`. The codec allocates, and like the rest of the
-//! crate it is built on `std`: it is not `no_std`.
+//! nothing here uses `std::io`. The codec allocates through `alloc` and,
+//! like the rest of the crate, is `no_std`.
 //!
 //! # Format
 //!
@@ -96,7 +94,7 @@
 //! A `GeometryCollection`'s elements are `Geometry` bodies, so a collection
 //! nests by writing variant `0x11` with a collection body. The nesting is at
 //! most `GeometryCollection::MAX_NESTING` (32) levels, a permanent part of
-//! the format: the decoder refuses a deeper header with
+//! the format. The decoder refuses a deeper header with
 //! [`CodecError::NestingTooDeep`] before reading inside it, and the type
 //! refuses a deeper value at construction, so every collection that exists
 //! round-trips and no stream can nest the decoder past the limit.
@@ -110,10 +108,10 @@
 //! refuses one** (as the duplicate pair across the closing edge,
 //! `GeometryError::ConsecutiveDuplicateVertices`). Refusing it, rather than
 //! stripping it as `LinearRing::new` strips wire-format input, keeps every
-//! value's encoding unique: whatever decodes re-encodes to the bytes read.
+//! value's encoding unique, so whatever decodes re-encodes to the bytes read.
 //!
 //! This is spelled out because the opposite convention produces conversion
-//! bugs at format boundaries: shapefiles and OGC WKT repeat the first vertex
+//! bugs at format boundaries. Shapefiles and OGC WKT repeat the first vertex
 //! at the end, `LinearRing::new` strips it, and a round trip that re-appends
 //! it grows the ring on every pass. An independent implementation of this
 //! format must not write the closing vertex.
@@ -286,7 +284,7 @@ pub enum CodecError {
     ///
     /// This is the constructor's own error, propagated unchanged. It is the
     /// variant that carries the doctrine: a byte stream describing a NaN
-    /// coordinate, a two-vertex ring or a clockwise exterior produces this,
+    /// coordinate, a two-vertex ring, or a clockwise exterior produces this,
     /// never a geometry.
     Geometry(crate::error::GeometryError),
     /// A `GeometryCollection` header was met at the deepest nesting the

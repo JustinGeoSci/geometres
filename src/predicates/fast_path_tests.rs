@@ -15,6 +15,7 @@ use super::*;
 use crate::ops::is_valid;
 use crate::prepared::PreparedPolygonal;
 use crate::types::{Coord2d, CoordSeq, LineString, LinearRing, MultiLineString, Point};
+use elementa::f64::round;
 
 fn c(x: f64, y: f64) -> Coord2d {
     Coord2d::new(x, y)
@@ -49,11 +50,12 @@ impl Rng {
 fn star(r: &mut Rng, cx: f64, cy: f64, n: usize, rmax: u64, hole: bool) -> Option<Polygon> {
     let mut pts = Vec::new();
     for k in 0..n {
-        let t = std::f64::consts::TAU * (k as f64 + 0.3 * (r.below(100) as f64 / 100.0)) / n as f64;
+        let t =
+            core::f64::consts::TAU * (k as f64 + 0.3 * (r.below(100) as f64 / 100.0)) / n as f64;
         let rad = (3 + r.below(rmax)) as f64;
         pts.push(c(
-            (cx + rad * t.cos()).round(),
-            (cy + rad * t.sin()).round(),
+            round(cx + rad * elementa::f64::cos(t)),
+            round(cy + rad * elementa::f64::sin(t)),
         ));
     }
     pts.dedup();
@@ -73,7 +75,7 @@ fn star(r: &mut Rng, cx: f64, cy: f64, n: usize, rmax: u64, hole: bool) -> Optio
 }
 
 /// `intersects` and `disjoint` agree with the matrix on generated pairs
-/// that touch at vertices, share edges, cross, nest and miss.
+/// that touch at vertices, share edges, cross, nest, and miss.
 #[test]
 fn intersects_agrees_with_relate_on_generated_areas() {
     let mut r = Rng(0x5EED_8800);
@@ -150,9 +152,12 @@ fn large_holed() -> Polygon {
     let n = 600;
     let pts: Vec<(f64, f64)> = (0..n)
         .map(|k| {
-            let t = std::f64::consts::TAU * f64::from(k) / f64::from(n);
+            let t = core::f64::consts::TAU * f64::from(k) / f64::from(n);
             let rad = if k % 2 == 0 { 100.0 } else { 97.0 };
-            ((rad * t.cos()).round(), (rad * t.sin()).round())
+            (
+                round(rad * elementa::f64::cos(t)),
+                round(rad * elementa::f64::sin(t)),
+            )
         })
         .collect();
     let mut pts = pts;
@@ -164,7 +169,7 @@ fn large_holed() -> Polygon {
 }
 
 /// Small operands placed against a large one, where `relate`,
-/// `intersects` and the prepared mask window the large operand: every
+/// `intersects`, and the prepared mask window the large operand: every
 /// matrix equals the one computed over the plain unindexed operand with no
 /// window (`polygons_matrix` and `lines_polygon_matrix` on `Areal`), in
 /// both orders, for polygons and lines, prepared and not.
@@ -210,9 +215,9 @@ fn a_windowed_operand_relates_as_the_plain_one() {
     assert!(n > 300);
 }
 
-/// A point against lines, polygons and prepared polygons: `intersects`,
-/// and the prepared `intersects`, `covers` and `contains`, equal the
-/// matrix's on points at vertices, on edges, inside, in a hole and outside,
+/// A point against lines, polygons, and prepared polygons: `intersects`,
+/// and the prepared `intersects`, `covers`, and `contains`, equal the
+/// matrix's on points at vertices, on edges, inside, in a hole, and outside,
 /// in both orders.
 #[test]
 fn a_point_meets_as_the_matrix_says() {

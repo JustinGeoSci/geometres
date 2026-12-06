@@ -23,6 +23,7 @@ use crate::types::{
     Coord2d, CoordSeq, Geometry, GeometryCollection, LineString, LinearRing, MultiPolygon, Point,
     Polygon,
 };
+use elementa::f64::round;
 
 use ValidityIssue as V;
 
@@ -594,7 +595,7 @@ impl Rng {
 
 /// A star-shaped ring around `(cx, cy)`: vertices at increasing angles on
 /// 16 sectors, radii in `rmin..=rmax`, rounded to the integer grid. The
-/// grid makes touches, shared stretches, collinear vertices and repeats
+/// grid makes touches, shared stretches, collinear vertices, and repeats
 /// common, which is where the checks are exercised.
 fn star(rng: &mut Rng, cx: i64, cy: i64, rmin: u64, rmax: u64, clockwise: bool) -> Vec<(f64, f64)> {
     let k = 3 + rng.below(4) as usize;
@@ -611,8 +612,8 @@ fn star(rng: &mut Rng, cx: i64, cy: i64, rmin: u64, rmax: u64, clockwise: bool) 
             let theta = s as f64 * core::f64::consts::TAU / 16.0;
             let r = (rmin + rng.below(rmax - rmin + 1)) as f64;
             (
-                (cx as f64 + (r * theta.cos()).round()),
-                (cy as f64 + (r * theta.sin()).round()),
+                (cx as f64 + round(r * elementa::f64::cos(theta))),
+                (cy as f64 + round(r * elementa::f64::sin(theta))),
             )
         })
         .collect();
@@ -623,7 +624,7 @@ fn star(rng: &mut Rng, cx: i64, cy: i64, rmin: u64, rmax: u64, clockwise: bool) 
 }
 
 /// One random ring set: an exterior (a star, or the 16 × 16 square) and up
-/// to three holes, with the occasional wrong winding, repeat, pinch or
+/// to three holes, with the occasional wrong winding, repeat, pinch, or
 /// closing vertex. Hole vertices are often snapped onto a vertex of an
 /// earlier ring or onto the square's boundary, which makes touches, and so
 /// disconnected interiors, common.
@@ -743,7 +744,7 @@ fn names_the_same_defect(err: &(Option<usize>, GeometryError), first: &ValidityI
 fn validate_agrees_with_the_constructors_on_random_ring_sets() {
     const CASES: usize = 12_000;
     let mut rng = Rng(0x00C0_FFEE_5EED_0003);
-    let mut tally = std::collections::BTreeMap::<&str, usize>::new();
+    let mut tally = alloc::collections::BTreeMap::<&str, usize>::new();
     for case in 0..CASES {
         let rs = random_rings(&mut rng);
         let issues = validate(&rs);

@@ -13,6 +13,8 @@
 )]
 
 use arithmetica::Sign;
+use elementa::f64::empirical::pown;
+use elementa::f64::{next_down, next_up, round, sqrt};
 
 use super::delaunay::{Triangulation, delaunay};
 use crate::codec::encode;
@@ -124,7 +126,7 @@ fn circle_lattice(r: i64) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     for x in -r..=r {
         let y2 = r * r - x * x;
-        let y = (y2 as f64).sqrt().round() as i64;
+        let y = round(sqrt(y2 as f64)) as i64;
         if y * y == y2 {
             out.push((x as f64, y as f64));
             if y != 0 {
@@ -184,16 +186,16 @@ fn generated_set(rng: &mut Rng, case: usize) -> Vec<(f64, f64)> {
                     let mut y = j as f64;
                     for _ in 0..rng.below(3) {
                         x = if rng.below(2) == 0 {
-                            x.next_up()
+                            next_up(x)
                         } else {
-                            x.next_down()
+                            next_down(x)
                         };
                     }
                     for _ in 0..rng.below(3) {
                         y = if rng.below(2) == 0 {
-                            y.next_up()
+                            next_up(y)
                         } else {
-                            y.next_down()
+                            next_down(y)
                         };
                     }
                     pts.push((x, y));
@@ -206,8 +208,8 @@ fn generated_set(rng: &mut Rng, case: usize) -> Vec<(f64, f64)> {
                 let e = [-300i32, -30, -3, 0, 3, 30, 300][rng.below(7)];
                 let m = [-300i32, -30, -3, 0, 3, 30, 300][rng.below(7)];
                 pts.push((
-                    (rng.f() - 0.5) * 10f64.powi(e),
-                    (rng.f() - 0.5) * 10f64.powi(m),
+                    (rng.f() - 0.5) * pown(10.0, i64::from(e)),
+                    (rng.f() - 0.5) * pown(10.0, i64::from(m)),
                 ));
             }
         }
@@ -446,7 +448,7 @@ fn any_relatable_is_accepted() {
 #[test]
 #[ignore = "writes the case file delaunay_cases.csv to the temporary directory"]
 fn dump_delaunay_oracle_cases() {
-    use std::fmt::Write as _;
+    use core::fmt::Write as _;
     let mut rng = Rng(0xDE1A_0003);
     let mut out = String::new();
     let mut cases = 0usize;

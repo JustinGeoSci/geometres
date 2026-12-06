@@ -192,7 +192,7 @@ fn encoding_is_byte_identical_across_repetitions() {
 }
 
 /// Two structurally equal values built by different routes must encode
-/// identically. The output carries no identity, address or insertion order.
+/// identically. The output carries no identity, address, or insertion order.
 #[test]
 fn equal_values_built_differently_encode_identically() {
     let a = Polygon::new(square(), vec![hole()]).unwrap();
@@ -1002,14 +1002,14 @@ mod three_d {
     }
 
     /// `MultiPolygon3d` round-trips bit for bit,
-    /// including `-0.0`, the smallest subnormal and the smallest normal in `z`.
+    /// including `-0.0`, the smallest subnormal, and the smallest normal in `z`.
     #[test]
     fn multi_polygon3d_round_trips_bit_for_bit() {
         let mp = multi3();
         let back: MultiPolygon3d = decode(&encode(&mp)).unwrap();
         for (p, q) in mp.polygons().iter().zip(back.polygons()) {
             let rings = |p: &Polygon3d| {
-                std::iter::once(p.exterior())
+                core::iter::once(p.exterior())
                     .chain(p.holes())
                     .flat_map(|r| r.coords().iter().copied())
                     .collect::<Vec<_>>()

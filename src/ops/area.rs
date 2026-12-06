@@ -22,7 +22,9 @@
 
 use crate::accum::Accum;
 use crate::types::{Coord2d, LinearRing, Polygon};
+use alloc::vec::Vec;
 use arithmetica::expansion::{grow_expansion, two_product};
+use elementa::f64::fabs;
 
 /// Twice the signed shoelace sum over `edges`, with a **certified sign**.
 ///
@@ -53,7 +55,7 @@ where
     for (a, b) in edges.clone() {
         acc.add_product(a.x, b.y);
         acc.add_product(-b.x, a.y);
-        abs_sum += (a.x * b.y).abs() + (b.x * a.y).abs();
+        abs_sum += fabs(a.x * b.y) + fabs(b.x * a.y);
         terms += 2.0;
     }
     let r = acc.value();
@@ -92,7 +94,7 @@ where
 /// redone in exact expansion arithmetic. Multiplying by `0.5` at the end is
 /// exact. If an intermediate product overflows, the result is non-finite.
 pub fn signed_area_ring(ring: &LinearRing) -> f64 {
-    certified_twice_area(std::iter::once(ring)) * 0.5
+    certified_twice_area(core::iter::once(ring)) * 0.5
 }
 
 /// `true` if the compensated sum `r` of `terms` products with absolute sum
@@ -101,8 +103,8 @@ pub fn signed_area_ring(ring: &LinearRing) -> f64 {
 fn sign_is_certified(r: f64, abs_sum: f64, terms: f64) -> bool {
     let eps = f64::EPSILON * 0.5;
     let gamma = terms * eps / (1.0 - terms * eps);
-    let bound = 4.0 * (eps * r.abs() + gamma * gamma * abs_sum);
-    r.abs() > bound
+    let bound = 4.0 * (eps * fabs(r) + gamma * gamma * abs_sum);
+    fabs(r) > bound
 }
 
 /// Twice the signed area over `edges`, summed exactly in expansion arithmetic.
@@ -126,7 +128,7 @@ where
                 h.resize(e.len() + 1, 0.0);
                 let len = grow_expansion(&e, t, &mut h);
                 h.truncate(len);
-                std::mem::swap(&mut e, &mut h);
+                core::mem::swap(&mut e, &mut h);
             }
         }
     }
@@ -151,7 +153,7 @@ where
 /// self-crossing ring (constructible, invalid) can have a negative net sum
 /// ([`area`]). It can be non-finite on overflow.
 pub fn signed_area(polygon: &Polygon) -> f64 {
-    certified_twice_area(std::iter::once(polygon.exterior()).chain(polygon.holes().iter())) * 0.5
+    certified_twice_area(core::iter::once(polygon.exterior()).chain(polygon.holes().iter())) * 0.5
 }
 
 /// The area of a `Polygon`: [`signed_area`] with no change of sign.
@@ -192,6 +194,7 @@ pub fn area(polygon: &Polygon) -> f64 {
 mod tests {
     use super::*;
     use crate::types::CoordSeq;
+    use elementa::f64::ldexp;
 
     fn ring(pts: &[(f64, f64)]) -> LinearRing {
         let v: Vec<Coord2d> = pts.iter().map(|&(x, y)| Coord2d::new(x, y)).collect();
@@ -276,7 +279,7 @@ mod tests {
             for (a, b) in r.edges() {
                 acc.add_product(a.x, b.y);
                 acc.add_product(-b.x, a.y);
-                s += (a.x * b.y).abs() + (b.x * a.y).abs();
+                s += fabs(a.x * b.y) + fabs(b.x * a.y);
                 m += 2.0;
             }
             sign_is_certified(acc.value(), s, m)
@@ -297,7 +300,7 @@ mod tests {
     /// The certified sum operates on edges so that `Polygon3d` can use it on
     /// projected edges, and the ring form is a wrapper over it. These bit
     /// patterns are the results of the earlier ring-only form, recorded on
-    /// fixtures that cover both paths: the sliver at `1e9`, the far square
+    /// fixtures that cover both paths: the sliver at `1e9`, the far square,
     /// and the thin annulus are certified by the compensated sum, and the
     /// sliver at `1e15` is not, so it takes the exact fallback. The test
     /// checks which path each takes, so the coverage claim is verified rather
@@ -315,7 +318,7 @@ mod tests {
             (o + 1000.0, o + 1000.0),
             (o, o + 1000.0),
         ]);
-        let d = 2f64.powi(-20);
+        let d = ldexp(1.0, -20);
         let hole = ring(&[
             (o + d, o + d),
             (o + d, o + 1000.0 - d),
@@ -331,7 +334,7 @@ mod tests {
             for (a, b) in edges {
                 acc.add_product(a.x, b.y);
                 acc.add_product(-b.x, a.y);
-                s += (a.x * b.y).abs() + (b.x * a.y).abs();
+                s += fabs(a.x * b.y) + fabs(b.x * a.y);
                 m += 2.0;
             }
             sign_is_certified(acc.value(), s, m)
@@ -347,12 +350,12 @@ mod tests {
         let before: [(&str, f64, u64); 4] = [
             (
                 "sliver",
-                certified_twice_area(std::iter::once(&sliver)),
+                certified_twice_area(core::iter::once(&sliver)),
                 0x3ff0_0000_0000_0000,
             ),
             (
                 "far square",
-                certified_twice_area(std::iter::once(&far)),
+                certified_twice_area(core::iter::once(&far)),
                 0x4000_0000_0000_0000,
             ),
             (
@@ -362,7 +365,7 @@ mod tests {
             ),
             (
                 "sliver at 1e15",
-                certified_twice_area(std::iter::once(&far_sliver)),
+                certified_twice_area(core::iter::once(&far_sliver)),
                 0x3ff0_0000_0000_0000,
             ),
         ];

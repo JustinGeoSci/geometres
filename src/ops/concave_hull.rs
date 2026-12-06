@@ -80,10 +80,14 @@
 //! difference here is that the comparison is strict, so the threshold at exactly
 //! the longest boundary edge keeps the convex hull.
 
-use std::collections::{BinaryHeap, HashMap};
+use crate::minmax::{fmaximum, fminimum};
+use alloc::collections::BinaryHeap;
+use alloc::{vec, vec::Vec};
+use elementa::f64::fma;
+use elementa::f64::sqrt;
 
 use crate::GeometryError;
-use crate::ops::basic::lex;
+use crate::ops::basic::{lex, pair_in_order};
 use crate::ops::delaunay::{Triangulation, delaunay};
 use crate::ops::hull::convex_hull;
 use crate::predicates::Relatable;
@@ -168,12 +172,17 @@ fn threshold_sq(t: &Triangulation, parameter: ConcaveHullParameter) -> f64 {
             if r == 0.0 {
                 return 0.0;
             }
-            let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+            // The least and greatest edge lengths, as the roots of the least
+            // and greatest squared lengths: a correctly rounded square root
+            // is monotone, so it commutes with min and max, and two roots
+            // give the same bits as one per edge.
+            let (mut min_sq, mut max_sq) = (f64::INFINITY, f64::NEG_INFINITY);
             for e in edge_list(t) {
-                let len = sq_len(t.points(), e[0], e[1]).sqrt();
-                min = min.min(len);
-                max = max.max(len);
+                let sq = sq_len(t.points(), e[0], e[1]);
+                min_sq = fminimum(min_sq, sq);
+                max_sq = fmaximum(max_sq, sq);
             }
+            let (min, max) = (sqrt(min_sq), sqrt(max_sq));
             // Ratio 1 targets twice the longest edge to ensure all
             // edges are included; otherwise min + r·(max − min).
             // Computed exactly so an independent recomputation of the target
@@ -204,10 +213,12 @@ fn sorted_pair(a: u32, b: u32) -> [u32; 2] {
     if a < b { [a, b] } else { [b, a] }
 }
 
-fn sq_len(pts: &[Coord2d], a: u32, b: u32) -> f64 {
+/// The squared length of the edge from `pts[a]` to `pts[b]`, with one rounding
+/// for the product and sum (`fma`), as `f64::mul_add` gives.
+pub(crate) fn sq_len(pts: &[Coord2d], a: u32, b: u32) -> f64 {
     let (p, q) = (pts[a as usize], pts[b as usize]);
     let (dx, dy) = (q.x - p.x, q.y - p.y);
-    dx.mul_add(dx, dy * dy)
+    fma(dx, dx, dy * dy)
 }
 
 /// The erosion state over the canonical triangulation.
@@ -259,24 +270,23 @@ fn erode(t: &Triangulation, threshold_sq: f64) -> Result<Geometry, Broken> {
 impl<'t> Erosion<'t> {
     fn new(t: &'t Triangulation) -> Result<Erosion<'t>, Broken> {
         let n = t.triangles().len();
-        let mut open: HashMap<[u32; 2], (u32, u8)> = HashMap::new();
         let mut adj: Vec<[Option<(u32, u8)>; 3]> = vec![[None; 3]; n];
-        for (i, tr) in t.triangles().iter().enumerate() {
-            let ti = u32::try_from(i).map_err(|_| Broken)?;
-            for k in 0..3u8 {
-                let key = sorted_pair(tr[usize::from(k)], tr[usize::from(k + 1) % 3]);
-                match open.remove(&key) {
-                    Some((o, j)) => {
-                        adj[i][usize::from(k)] = Some((o, j));
-                        adj[o as usize][usize::from(j)] = Some((ti, k));
-                    }
-                    None => {
-                        if open.insert(key, (ti, k)).is_some() {
-                            return Err(Broken);
-                        }
-                    }
-                }
-            }
+        // Traversal `h` is edge `h % 3` of triangle `h / 3`.
+        let edges: Vec<[u32; 2]> = t
+            .triangles()
+            .iter()
+            .flat_map(|tr| (0..3).map(move |k| sorted_pair(tr[k], tr[(k + 1) % 3])))
+            .collect();
+        for (h1, h2) in pair_in_order(&edges).0 {
+            let side = |h: usize| -> Result<(u32, u8), Broken> {
+                Ok((
+                    u32::try_from(h / 3).map_err(|_| Broken)?,
+                    u8::try_from(h % 3).map_err(|_| Broken)?,
+                ))
+            };
+            let ((t1, k1), (t2, k2)) = (side(h1)?, side(h2)?);
+            adj[t1 as usize][usize::from(k1)] = Some((t2, k2));
+            adj[t2 as usize][usize::from(k2)] = Some((t1, k1));
         }
         let mut border_degree = vec![0u32; t.points().len()];
         let mut heap = BinaryHeap::new();
@@ -356,35 +366,40 @@ impl<'t> Erosion<'t> {
     /// with two outgoing boundary edges (a pinch), or more than one cycle,
     /// is a broken invariant and is refused.
     fn trace(&self) -> Result<Vec<Coord2d>, Broken> {
-        let mut next: HashMap<u32, u32> = HashMap::new();
+        // `next[v]`: the vertex after `v` on the boundary, indexed by vertex.
+        let pts = self.t.points();
+        let mut next: Vec<Option<u32>> = vec![None; pts.len()];
+        let mut from: Vec<u32> = Vec::new();
         for (i, tr) in self.t.triangles().iter().enumerate() {
             let ti = u32::try_from(i).map_err(|_| Broken)?;
             if self.removed[i] {
                 continue;
             }
             for k in 0..3u8 {
-                if self.is_border(ti, k)
-                    && next
-                        .insert(tr[usize::from(k)], tr[usize::from(k + 1) % 3])
+                if self.is_border(ti, k) {
+                    let v = tr[usize::from(k)];
+                    if next[v as usize]
+                        .replace(tr[usize::from(k + 1) % 3])
                         .is_some()
-                {
-                    return Err(Broken);
+                    {
+                        return Err(Broken);
+                    }
+                    from.push(v);
                 }
             }
         }
-        let pts = self.t.points();
-        let start = next
-            .keys()
+        let start = from
+            .iter()
             .copied()
             .min_by(|&a, &b| lex(pts[a as usize], pts[b as usize]))
             .ok_or(Broken)?;
-        let mut ring = Vec::with_capacity(next.len());
+        let mut ring = Vec::with_capacity(from.len());
         let mut cur = start;
-        for _ in 0..next.len() {
+        for _ in 0..from.len() {
             ring.push(pts[cur as usize]);
-            cur = *next.get(&cur).ok_or(Broken)?;
+            cur = next[cur as usize].ok_or(Broken)?;
         }
-        if cur != start || ring.len() != next.len() {
+        if cur != start || ring.len() != from.len() {
             return Err(Broken);
         }
         Ok(ring)

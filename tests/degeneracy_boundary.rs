@@ -13,6 +13,7 @@
 
 #![allow(clippy::unwrap_used, clippy::float_cmp)]
 
+use elementa::f64::{fabs, ldexp};
 use geometres::GeometryError;
 use geometres::ops::ring_perimeter;
 use geometres::types::{Coord2d, CoordSeq, LinearRing, Polygon, ring_is_degenerate};
@@ -59,7 +60,7 @@ fn check(r: &LinearRing, degenerate: bool, what: &str) {
 /// is all zeros).
 #[test]
 fn exactly_collinear_rings_are_degenerate() {
-    let o = 2f64.powi(30);
+    let o = ldexp(1.0, 30);
     let cases: [(&str, Vec<(f64, f64)>); 6] = [
         (
             "three on the x-axis",
@@ -134,11 +135,11 @@ fn needles_of_any_thickness_with_nonzero_area_are_valid() {
         ),
     ];
     for (k, old_tolerance_refused, what) in cases {
-        let t = 2f64.powi(k);
+        let t = ldexp(1.0, k);
         let r = ring(&[(0.0, 0.0), (1024.0, 0.0), (512.0, 1024.0 * t)]);
         assert_eq!(
             r.signed_area(),
-            2f64.powi(19) * t,
+            ldexp(1.0, 19) * t,
             "{what}: the area is exact"
         );
         check(&r, false, what);
@@ -147,7 +148,7 @@ fn needles_of_any_thickness_with_nonzero_area_are_valid() {
         let p = ring_perimeter(&r);
         assert_eq!(p, 2048.0, "{what}");
         assert_eq!(
-            r.signed_area().abs() < f64::EPSILON * p * p,
+            fabs(r.signed_area()) < f64::EPSILON * p * p,
             old_tolerance_refused,
             "{what}: the tolerance rule's verdict"
         );
@@ -165,8 +166,8 @@ fn needles_of_any_thickness_with_nonzero_area_are_valid() {
 /// the degeneracy test, decides this ring.
 #[test]
 fn a_thin_needle_at_offset_two_to_30_collapses_to_collinear_when_stored() {
-    let o = 2f64.powi(30);
-    let apex_y = o + 1024.0 * 2f64.powi(-44);
+    let o = ldexp(1.0, 30);
+    let apex_y = o + 1024.0 * ldexp(1.0, -44);
     assert_eq!(apex_y, o, "the apex height is absorbed by the offset");
     let r = ring(&[(o, o), (o + 1024.0, o), (o + 512.0, apex_y)]);
     assert_eq!(r.signed_area(), 0.0);
@@ -192,12 +193,12 @@ fn a_thin_needle_at_offset_two_to_30_collapses_to_collinear_when_stored() {
 /// triangle placed at the origin is the near-origin variant.
 #[test]
 fn a_determinant_one_sliver_is_valid_at_any_magnitude() {
-    let u = 2f64.powi(-22);
-    let k = 2f64.powi(36);
+    let u = ldexp(1.0, -22);
+    let k = ldexp(1.0, 36);
     // Integer offsets (0,0), (k, k−1), (k−1, k−2): determinant
     // k(k−2) − (k−1)² = −1, so the doubled area is −u²·1 at offset 2^30.
     for (o, unit, what) in [
-        (2f64.powi(30), u, "at offset 2^30, in units of ulp(2^30)"),
+        (ldexp(1.0, 30), u, "at offset 2^30, in units of ulp(2^30)"),
         (0.0, 1.0, "at the origin, in integer units"),
     ] {
         let r = ring(&[
@@ -220,7 +221,7 @@ fn a_determinant_one_sliver_is_valid_at_any_magnitude() {
 /// `2^-30`, so it is valid under both; `Polygon::new` builds it.
 #[test]
 fn a_needle_above_the_old_tolerance_is_valid() {
-    let r = ring(&[(0.0, 0.0), (1024.0, 0.0), (512.0, 1024.0 * 2f64.powi(-48))]);
+    let r = ring(&[(0.0, 0.0), (1024.0, 0.0), (512.0, 1024.0 * ldexp(1.0, -48))]);
     check(&r, false, "t = 2^-48");
     assert!(Polygon::new_simple(r).is_ok());
 }
@@ -245,6 +246,7 @@ fn an_overflowing_area_is_not_degenerate() {
 
 #[cfg(feature = "3d")]
 mod three_d {
+    use elementa::f64::ldexp;
     use geometres::GeometryError;
     use geometres::types3d::{Coord3d, CoordSeq3d, LinearRing3d, Polygon3d};
 
@@ -275,7 +277,7 @@ mod three_d {
     /// rule refuses it).
     #[test]
     fn a_thin_3d_needle_with_nonzero_projected_area_is_valid() {
-        let h = 1024.0 * 2f64.powi(-50);
+        let h = 1024.0 * ldexp(1.0, -50);
         let r = ring3(&[(0.0, 0.0, 7.0), (1024.0, 0.0, 7.0), (512.0, h, 7.0)]);
         assert!(Polygon3d::new_simple(r).is_ok());
     }

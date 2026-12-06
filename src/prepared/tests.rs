@@ -9,6 +9,7 @@
 use super::*;
 use crate::topology::de9im::IntersectionMatrix;
 use crate::types::{Coord2d, CoordSeq, LineString, LinearRing, MultiPoint, Point};
+use elementa::f64::{fmax, fmin, round};
 
 fn c(x: f64, y: f64) -> Coord2d {
     Coord2d::new(x, y)
@@ -192,11 +193,24 @@ fn empty_operands_delegate_and_agree() {
 // Delegation
 // ===========================================================================
 
+/// The types a caller may share across threads stay `Send` and `Sync` with
+/// the crate's caches.
+#[test]
+fn types_are_send_and_sync() {
+    fn shareable<T: Send + Sync>() {}
+    shareable::<LineString>();
+    shareable::<LinearRing>();
+    shareable::<Polygon>();
+    shareable::<MultiPolygon>();
+    shareable::<Geometry>();
+    shareable::<PreparedPolygonal>();
+}
+
 mod delegation {
     use super::*;
 
-    /// A ring that crosses itself (a bowtie), as `Polygon::new` accepts it
-    /// (ADR-27: the constructors do not check simplicity).
+    /// A ring that crosses itself (a bowtie), as `Polygon::new` accepts it;
+    /// the constructors do not check simplicity (D27).
     pub(super) fn self_crossing() -> MultiPolygon {
         // Asymmetric, so its signed area is not zero: (0,0)-(5,4) crosses
         // (0,3)-(4,0) at about (1.94, 1.55).
@@ -274,6 +288,36 @@ mod delegation {
                 check(&copy, &mask, &g);
             }
             assert_eq!(copy.is_delegating(), delegates);
+        }
+    }
+
+    /// The verdict reads back from the cache, and from a clone made after
+    /// it was taken, as `first_non_simple_ring` gives it. A verdict packs and
+    /// unpacks bit for bit, values near `usize::MAX` included.
+    #[test]
+    fn verdict_round_trips_through_the_cache() {
+        for mask in [self_crossing(), pinched(), mask3()] {
+            let prepared = PreparedPolygonal::new(&mask).unwrap();
+            let want = super::super::first_non_simple_ring(mask.polygons());
+            assert_eq!(prepared.delegation_reason(), want);
+            assert_eq!(prepared.delegation_reason(), want, "from the cache");
+            assert_eq!(prepared.clone().delegation_reason(), want, "from a clone");
+        }
+        let big = usize::MAX;
+        for v in [
+            None,
+            Some(DelegationReason {
+                part: 0,
+                ring: 0,
+                edges: (0, 1),
+            }),
+            Some(DelegationReason {
+                part: big,
+                ring: big - 1,
+                edges: (big / 3, big - 2),
+            }),
+        ] {
+            assert_eq!(Option::<DelegationReason>::unpack(v.pack()), v);
         }
     }
 
@@ -432,7 +476,7 @@ mod oracle {
                 let at = c(f64::from(xi) * 0.5 - 1.0, f64::from(yi) * 0.5 - 1.0);
                 for toward in directions(at) {
                     let (dx, dy) = (toward.x - at.x, toward.y - at.y);
-                    let len = dx.hypot(dy);
+                    let len = elementa::f64::hypot(dx, dy);
                     let (ux, uy) = (dx / len, dy / len);
                     // Along by 1/8, then left (rotate by +90°) by 1/64: the
                     // sideways step is much smaller than the step along, so
@@ -485,10 +529,10 @@ mod oracle {
             let rings = core::iter::once(p.exterior()).chain(p.holes().iter());
             for (ring, r) in rings.enumerate() {
                 for (edge, (a, b)) in r.edges().enumerate() {
-                    let meets = a.x.min(b.x) <= w.max().x
-                        && w.min().x <= a.x.max(b.x)
-                        && a.y.min(b.y) <= w.max().y
-                        && w.min().y <= a.y.max(b.y);
+                    let meets = fmin(a.x, b.x) <= w.max().x
+                        && w.min().x <= fmax(a.x, b.x)
+                        && fmin(a.y, b.y) <= w.max().y
+                        && w.min().y <= fmax(a.y, b.y);
                     if meets {
                         want.push(EdgeRef { part, ring, edge });
                     }
@@ -543,7 +587,10 @@ mod on_line {
             .map(|k| {
                 let t = k as f64 / n as f64 * core::f64::consts::TAU;
                 let rad = (rmin + r.below(rmax - rmin + 1)) as f64;
-                c((cx + rad * t.cos()).round(), (cy + rad * t.sin()).round())
+                c(
+                    round(cx + rad * elementa::f64::cos(t)),
+                    round(cy + rad * elementa::f64::sin(t)),
+                )
             })
             .collect();
         LinearRing::new(CoordSeq::new(pts)).ok()

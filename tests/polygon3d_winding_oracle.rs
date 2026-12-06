@@ -41,6 +41,7 @@
     clippy::cast_possible_truncation
 )]
 
+use elementa::f64::{ldexp, trunc};
 use geometres::GeometryError;
 use geometres::types3d::{Coord3d, CoordSeq3d, LinearRing3d, Polygon3d};
 use proptest::prelude::*;
@@ -55,7 +56,7 @@ struct IntRing {
 
 impl IntRing {
     fn ring3d(&self) -> LinearRing3d {
-        let f = |m: i64| (m as f64) * 2f64.powi(self.scale);
+        let f = |m: i64| (m as f64) * ldexp(1.0, self.scale);
         LinearRing3d::new(CoordSeq3d::new(
             self.pts
                 .iter()
@@ -81,7 +82,7 @@ impl IntRing {
     /// threshold: `|mantissa| · 2^(2s) / 2`, rounded once (the comparison
     /// below allows a factor of two, so one rounding cannot matter).
     fn area_magnitude(&self) -> f64 {
-        (self.twice_area_mantissa().unsigned_abs() as f64) * 2f64.powi(2 * self.scale) * 0.5
+        (self.twice_area_mantissa().unsigned_abs() as f64) * ldexp(1.0, 2 * self.scale) * 0.5
     }
 
     fn xy_projection_is_a_valid_ring(&self) -> bool {
@@ -93,12 +94,13 @@ impl IntRing {
         })
     }
 
-    /// The type's degeneracy threshold `ε·perimeter²`, with the 3D perimeter.
+    /// The type's degeneracy threshold `ε·perimeter²`, with the 3D perimeter
+    /// as a sum of correctly rounded `hypot3` edge lengths.
     fn threshold(&self) -> f64 {
         let r = self.ring3d();
         let p: f64 = r
             .edges()
-            .map(|(a, b)| (b.x - a.x).hypot(b.y - a.y).hypot(b.z - a.z))
+            .map(|(a, b)| elementa::f64::hypot3(b.x - a.x, b.y - a.y, b.z - a.z))
             .sum();
         f64::EPSILON * p * p
     }
@@ -225,7 +227,7 @@ fn winding_matches_the_exact_oracle_on_near_collinear_far_rings() {
 #[test]
 fn the_state_plane_slivers_agree_with_the_oracle() {
     let from_f64 = |pts: &[(f64, f64, f64)], scale: i32| {
-        let s = 2f64.powi(-scale);
+        let s = ldexp(1.0, -scale);
         IntRing {
             scale,
             pts: pts
@@ -233,10 +235,10 @@ fn the_state_plane_slivers_agree_with_the_oracle() {
                 .map(|&(x, y, z)| {
                     let m = |v: f64| {
                         let q = v * s;
-                        assert_eq!(q, q.trunc(), "{v} is not a multiple of 2^{scale}");
+                        assert_eq!(q, trunc(q), "{v} is not a multiple of 2^{scale}");
                         q as i64
                     };
-                    (m(x), m(y), m(z.trunc()))
+                    (m(x), m(y), m(trunc(z)))
                 })
                 .collect(),
         }

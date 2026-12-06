@@ -18,8 +18,8 @@
 //! next key decides, and then the original position (every sort here is
 //! stable), so every result is deterministic.
 
+use alloc::{vec, vec::Vec};
 use core::cmp::Ordering;
-use std::collections::HashSet;
 
 use crate::GeometryError;
 use crate::predicates::{Borrowed, Relatable, borrowed};
@@ -54,6 +54,147 @@ pub(crate) fn lex_seq(a: &[Coord2d], b: &[Coord2d]) -> Ordering {
 /// The key `-0.0` and `0.0` share, for hashing points by `==`.
 pub(crate) fn key(c: Coord2d) -> (u64, u64) {
     ((c.x + 0.0).to_bits(), (c.y + 0.0).to_bits())
+}
+
+/// The distinct coordinate keys, numbered in order of first occurrence.
+///
+/// Returns `(id, first)`: `id[i]` is the number of `keys[i]`'s value, and
+/// `first[j]` is the position of value `j`'s first occurrence, so `first`
+/// increases. It is what a map from key to number gives when filled in input
+/// order.
+///
+/// Two ways give that one answer. The fast way is a table: open addressing
+/// over a fixed hash of the key's bits, where a key is numbered the first
+/// time it is put in and found again by comparing whole keys, so the hash
+/// only decides where to look, never what counts as equal. A fixed hash has
+/// no random seed, so input could be built to make it collide; if any search
+/// runs past [`PROBE_LIMIT`] slots the table is dropped and the sort below
+/// numbers the keys instead. The worst case is therefore the sort's,
+/// O(n log n), and the answer is the same either way.
+pub(crate) fn number_by_first_occurrence(keys: &[(u64, u64)]) -> (Vec<usize>, Vec<usize>) {
+    number_with_limit(keys, PROBE_LIMIT)
+}
+
+/// The longest search the table allows before it gives the work to the sort.
+/// Tables are at most half full, so honest input rarely searches more than a
+/// few slots.
+const PROBE_LIMIT: usize = 64;
+
+/// `number_by_first_occurrence` with a chosen search limit; tests use `0` to
+/// reach the sort.
+pub(crate) fn number_with_limit(keys: &[(u64, u64)], limit: usize) -> (Vec<usize>, Vec<usize>) {
+    number_by_table(keys, limit).unwrap_or_else(|| number_by_sort(keys))
+}
+
+/// Where a key's search starts: the two words multiplied by odd constants,
+/// mixed, and rotated so the table's index comes from the product's
+/// well-mixed high bits.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a table index needs only the low bits, and the table is far smaller than usize"
+)]
+fn slot_of(k: (u64, u64)) -> usize {
+    (k.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k.1.wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+        .rotate_left(29) as usize
+}
+
+/// The table, or `None` when a search passes `limit` slots (or the input is
+/// too long for its 32-bit slots).
+pub(crate) fn number_by_table(
+    keys: &[(u64, u64)],
+    limit: usize,
+) -> Option<(Vec<usize>, Vec<usize>)> {
+    const EMPTY: u32 = u32::MAX;
+    if keys.len() >= EMPTY as usize {
+        return None;
+    }
+    let cap = (2 * keys.len()).next_power_of_two().max(16);
+    let mask = cap - 1;
+    // `slots[s]`: the number of the value stored there, or `EMPTY`.
+    let mut slots = vec![EMPTY; cap];
+    let mut id = Vec::with_capacity(keys.len());
+    let mut first = Vec::new();
+    for (i, &k) in keys.iter().enumerate() {
+        let mut s = slot_of(k) & mask;
+        let mut searched = 0;
+        let number = loop {
+            let held = slots[s];
+            if held == EMPTY {
+                slots[s] = u32::try_from(first.len()).ok()?;
+                first.push(i);
+                break first.len() - 1;
+            }
+            if keys[first[held as usize]] == k {
+                break held as usize;
+            }
+            searched += 1;
+            if searched > limit {
+                return None;
+            }
+            s = (s + 1) & mask;
+        };
+        id.push(number);
+    }
+    Some((id, first))
+}
+
+/// The fallback: the same numbering by sorting `(key, position)`. The sort
+/// brings equal keys together with the earliest position first, and
+/// positions break every tie, so the result depends on the keys alone.
+pub(crate) fn number_by_sort<K: Ord + Copy>(keys: &[K]) -> (Vec<usize>, Vec<usize>) {
+    // The pairs themselves are sorted, not positions looked up by key, so
+    // each comparison reads adjacent memory.
+    let mut order: Vec<(K, usize)> = keys.iter().copied().zip(0..).collect();
+    order.sort_unstable();
+    // `rep[i]`: the first position holding `keys[i]`'s value, which is never
+    // after `i`.
+    let mut rep = vec![0usize; keys.len()];
+    let mut run_first = 0;
+    for (k, &(key, i)) in order.iter().enumerate() {
+        if k == 0 || order[k - 1].0 != key {
+            run_first = i;
+        }
+        rep[i] = run_first;
+    }
+    let mut id = vec![0usize; keys.len()];
+    let mut first = Vec::new();
+    for i in 0..keys.len() {
+        if rep[i] == i {
+            id[i] = first.len();
+            first.push(i);
+        } else {
+            id[i] = id[rep[i]];
+        }
+    }
+    (id, first)
+}
+
+/// Pairs equal keys in input order: of the positions holding one value, the
+/// first with the second, the third with the fourth, and so on. That is the
+/// pairing a map gives when walked in input order, taking a key out if it is
+/// there and putting it in if not, found instead by sorting `(key,
+/// position)`. Returns the pairs, earlier position first, and whether any
+/// position was left without a partner (an odd count of some value).
+pub(crate) fn pair_in_order<K: Ord + Copy>(keys: &[K]) -> (Vec<(usize, usize)>, bool) {
+    let mut order: Vec<(K, usize)> = keys.iter().copied().zip(0..).collect();
+    order.sort_unstable();
+    let mut pairs = Vec::with_capacity(keys.len() / 2);
+    let mut unpaired = false;
+    let mut start = 0;
+    while start < order.len() {
+        let mut end = start + 1;
+        while end < order.len() && order[end].0 == order[start].0 {
+            end += 1;
+        }
+        let mut j = start;
+        while j + 1 < end {
+            pairs.push((order[j].1, order[j + 1].1));
+            j += 2;
+        }
+        unpaired |= j < end;
+        start = end;
+    }
+    (pairs, unpaired)
 }
 
 /// Every coordinate of a geometry, in its order: rings exterior then holes
@@ -429,11 +570,13 @@ pub fn reverse<T: Reversible>(g: &T) -> T {
 /// the first occurrence's bits are kept.
 #[must_use]
 pub fn unique_points(g: &impl Relatable) -> MultiPoint {
-    let mut seen: HashSet<(u64, u64)> = HashSet::new();
-    let pts = coords_of(borrowed(g))
-        .into_iter()
-        .filter(|&c| seen.insert(key(c)))
-        .map(Point::from_finite)
-        .collect();
-    MultiPoint::new(pts)
+    let cs = coords_of(borrowed(g));
+    let keys: Vec<(u64, u64)> = cs.iter().map(|&c| key(c)).collect();
+    let (_, first) = number_by_first_occurrence(&keys);
+    MultiPoint::new(
+        first
+            .into_iter()
+            .map(|i| Point::from_finite(cs[i]))
+            .collect(),
+    )
 }

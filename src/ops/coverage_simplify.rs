@@ -13,7 +13,7 @@
 //!    only removed.
 //! 2. **Every shared edge is simplified once,** and both polygons that share
 //!    it use the same result, so neighbors still match vertex for vertex.
-//! 3. **No edge crosses, touches or jumps over another** that it did not
+//! 3. **No edge crosses, touches, or jumps over another** that it did not
 //!    before: every removal is decided by the exact checks of
 //!    [`simplify_preserve_topology`](super::simplify_preserve_topology).
 //! 4. **Every node is kept,** and no polygon disappears: every ring keeps at
@@ -118,6 +118,7 @@
 
 use crate::GeometryError;
 use crate::index::SegmentIndex;
+use crate::minmax::{fmax, fmin};
 use crate::ops::coverage::graph::{Key, coord_exact_cmp, key, seq_cmp};
 use crate::ops::simplify::check_tolerance;
 use crate::ops::simplify_topology::{Obstacle, Run, clear_of, run_touches_itself};
@@ -126,7 +127,8 @@ use crate::ops::{CoverageIssue, coverage_validate};
 use crate::types::{
     Coord2d, CoordSeq, LinearRing, MaybeVouched, Polygon, Unvouched, UnvouchedReason,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{vec, vec::Vec};
 
 /// "No next vertex": the end of an open edge.
 const END: u32 = u32::MAX;
@@ -138,7 +140,7 @@ const END: u32 = u32::MAX;
 /// Visvalingam–Whyatt simplification of a polygonal coverage that keeps it a
 /// coverage: every shared edge simplified once, no edge crossing or jumping
 /// over another, every node kept. See the [module documentation](self) for
-/// the edge graph, the exact checks and the proof.
+/// the edge graph, the exact checks, and the proof.
 ///
 /// Returns one polygon per input polygon, in input order; every output
 /// vertex is an input vertex. `threshold` is an area, as for
@@ -468,8 +470,8 @@ impl State {
         let pts = vec![self.verts[b], self.verts[i], self.verts[a]];
         let (mut lo, mut hi) = (pts[0], pts[0]);
         for p in &pts {
-            lo = Coord2d::new(lo.x.min(p.x), lo.y.min(p.y));
-            hi = Coord2d::new(hi.x.max(p.x), hi.y.max(p.y));
+            lo = Coord2d::new(fmin(lo.x, p.x), fmin(lo.y, p.y));
+            hi = Coord2d::new(fmax(hi.x, p.x), fmax(hi.y, p.y));
         }
         let run = Run {
             ids: vec![gid(b), gid(i), gid(a)],

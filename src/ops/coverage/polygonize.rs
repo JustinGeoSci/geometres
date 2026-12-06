@@ -9,6 +9,7 @@ use crate::ops::distance::{Element, elements};
 use crate::ops::line_merge;
 use crate::predicates::Borrowed;
 use crate::types::{Coord2d, CoordSeq, LineString, LinearRing, MultiLineString, Polygon};
+use alloc::{vec, vec::Vec};
 
 use super::Polygonized;
 use super::graph::{

@@ -29,7 +29,7 @@
 //!
 //! # No condition between elements
 //!
-//! OGC imposes none: elements may overlap, repeat or touch. Every element is
+//! OGC imposes none: elements may overlap, repeat, or touch. Every element is
 //! valid by its own construction, so the only check here is the depth. The
 //! measures over a collection (`ops::collection_area`,
 //! `ops::collection_length`) are sums over its elements, so overlapping
@@ -38,6 +38,7 @@
 use crate::GeometryError;
 use crate::topology::label::Dimension;
 use crate::types::{Coord2d, Envelope, Geometry};
+use alloc::{boxed::Box, vec, vec::Vec};
 
 /// A collection of geometries of any types, including other collections,
 /// nested at most [`MAX_NESTING`](Self::MAX_NESTING) levels deep.

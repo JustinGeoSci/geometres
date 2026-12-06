@@ -19,7 +19,7 @@
 //!
 //! ## 1. The inner value requires an explicit unwrap
 //!
-//! `Unvouched` implements no `Deref`, `AsRef<T>`, `Borrow<T>` or `Into<T>`, and
+//! `Unvouched` implements no `Deref`, `AsRef<T>`, `Borrow<T>`, or `Into<T>`, and
 //! has no public field. The only routes in are [`Unvouched::into_inner`] and
 //! [`Unvouched::inner`]. Reading the value is therefore always a visible
 //! decision at the call site.
@@ -62,6 +62,7 @@
 use crate::GeometryError;
 use crate::ops::CoverageIssue;
 use crate::ops::validate::ValidityIssue;
+use alloc::vec::Vec;
 
 // ======================================================================
 // Unvouched

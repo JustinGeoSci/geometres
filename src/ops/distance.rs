@@ -136,6 +136,16 @@
 //! `c·u·M` (the computed value `0` is within that of it), so the returned
 //! value is within `max(c·u·M, 2⁻¹⁰⁷⁴)` of the truth.
 //!
+//! # One square root per improvement
+//!
+//! The searches compare pairs by an integer order key of the squared
+//! distance (the private `keys` module) instead of by the distance itself.
+//! Keys order exactly as the `f64` distances do, and a key finishes to the
+//! distance bit for bit, so the least key gives the same value the
+//! `fminimum` of the distances gives. A search takes a square root only
+//! when its running minimum improves, and the returned value, and every
+//! pruning radius along the way, are the ones a root per pair would give.
+//!
 //! # Pruning never discards the minimum
 //!
 //! Large operands are searched through a static box index over one side's
@@ -171,7 +181,14 @@
 //! refused ([`GeometryError::CollectionElementsOverlap`]), by both
 //! functions, through step 1.
 
+#[cfg(test)]
+use crate::minmax::fminimum;
+use crate::minmax::{fmax, fmaximum, fmin};
+use alloc::vec::Vec;
 use core::ops::ControlFlow;
+#[cfg(test)]
+use elementa::f64::ldexp;
+use elementa::f64::{fabs, next_down, next_up};
 
 use arithmetica::Sign;
 
@@ -180,8 +197,11 @@ use crate::index::BoxIndex;
 use crate::predicates::{Borrowed, Relatable, borrowed, intersects};
 use crate::types::{Coord2d, Envelope};
 
+mod keys;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use keys::{Key, Nearest, pair_key};
 
 /// Above this many element pairs, the indexed search replaces the
 /// exhaustive scan. The answers are identical (module documentation); the
@@ -348,7 +368,7 @@ pub fn distance(a: &impl Relatable, b: &impl Relatable) -> Result<f64, GeometryE
     if touching {
         return Ok(0.0);
     }
-    let m = coordinate_magnitude(&ea).max(coordinate_magnitude(&eb));
+    let m = fmaximum(coordinate_magnitude(&ea), coordinate_magnitude(&eb));
     let delta = DIST_ERR_C * U * m;
     let d = if ea.len().saturating_mul(eb.len()) <= BRUTE_PAIRS {
         distance_pruned(&ea, &eb, delta)
@@ -394,8 +414,8 @@ impl Element {
         match self {
             Self::Point(p) => (p, p),
             Self::Segment(p, q) => (
-                Coord2d::new(p.x.min(q.x), p.y.min(q.y)),
-                Coord2d::new(p.x.max(q.x), p.y.max(q.y)),
+                Coord2d::new(fmin(p.x, q.x), fmin(p.y, q.y)),
+                Coord2d::new(fmax(p.x, q.x), fmax(p.y, q.y)),
             ),
         }
     }
@@ -454,11 +474,10 @@ pub(crate) fn coordinate_magnitude(es: &[Element]) -> f64 {
             Element::Point(p) => (p, p),
             Element::Segment(p, q) => (p, q),
         };
-        m = m
-            .max(p.x.abs())
-            .max(p.y.abs())
-            .max(q.x.abs())
-            .max(q.y.abs());
+        m = fmaximum(
+            fmaximum(fmaximum(fmaximum(m, fabs(p.x)), fabs(p.y)), fabs(q.x)),
+            fabs(q.y),
+        );
     }
     m
 }
@@ -570,8 +589,8 @@ fn pair_touches(a: Element, b: Element) -> bool {
 fn bounds(es: &[Element]) -> Option<(Coord2d, Coord2d)> {
     es.iter().map(|e| e.corners()).reduce(|(l, h), (m, k)| {
         (
-            Coord2d::new(l.x.min(m.x), l.y.min(m.y)),
-            Coord2d::new(h.x.max(k.x), h.y.max(k.y)),
+            Coord2d::new(fmin(l.x, m.x), fmin(l.y, m.y)),
+            Coord2d::new(fmax(h.x, k.x), fmax(h.y, k.y)),
         )
     })
 }
@@ -665,11 +684,11 @@ pub(crate) fn element_index(es: &[Element]) -> Result<BoxIndex, GeometryError> {
 pub(crate) fn grow_outward((lo, hi): (Coord2d, Coord2d), r: f64) -> Envelope {
     debug_assert!(r >= 0.0, "a growth radius is non-negative");
     let down = |v: f64| {
-        let g = (v - r).next_down();
+        let g = next_down(v - r);
         if g < f64::MIN { f64::MIN } else { g }
     };
     let up = |v: f64| {
-        let g = (v + r).next_up();
+        let g = next_up(v + r);
         if g > f64::MAX { f64::MAX } else { g }
     };
     Envelope::new(
@@ -683,6 +702,23 @@ pub(crate) fn grow_outward((lo, hi): (Coord2d, Coord2d), r: f64) -> Envelope {
 // The f64 distances (the `distance` side)
 // ===========================================================================
 
+// The production searches select on order keys ([`keys`]) and finish one
+// square root per improvement. The value forms below, the exact arithmetic
+// the keys mirror, stay as the tests' reference: every keyed search must
+// return what the value form's `fminimum` returns, bit for bit.
+
+/// The prescale thresholds and factors of [`norm`], each an exact power of
+/// two: `ldexp(1.0, n)` is exact for every `n` in `[-1022, 1023]`, so these
+/// are `2^510`, `2^-511`, `2^600`, and `2^-600` to the bit.
+#[cfg(test)]
+const TWO_P510: f64 = ldexp(1.0, 510);
+#[cfg(test)]
+const TWO_M511: f64 = ldexp(1.0, -511);
+#[cfg(test)]
+const TWO_P600: f64 = ldexp(1.0, 600);
+#[cfg(test)]
+const TWO_M600: f64 = ldexp(1.0, -600);
+
 /// `√(dx² + dy²)` with an exact power-of-two prescale, so the bound needs
 /// no assumption about the platform's `hypot`.
 ///
@@ -693,37 +729,42 @@ pub(crate) fn grow_outward((lo, hi): (Coord2d, Coord2d), r: f64) -> Envelope {
 /// than `2^600` below the other, its scaled square may be flushed, a
 /// relative effect under `2^-1000` absorbed by the same `γ3`. A
 /// non-finite input gives `+∞` (an overflowing difference; module
-/// documentation), never a finite wrong value.
-fn norm(dx: f64, dy: f64) -> f64 {
-    let m = dx.abs().max(dy.abs());
+/// documentation), never a finite wrong value. That includes a NaN
+/// component: `fmaximum` propagates it into `m`, so the finiteness check
+/// below catches it, where a NaN-dropping maximum would let it through to a
+/// NaN result.
+#[cfg(test)]
+pub(crate) fn norm(dx: f64, dy: f64) -> f64 {
+    let m = fmaximum(fabs(dx), fabs(dy));
     if m == 0.0 {
         return 0.0;
     }
     if !m.is_finite() {
         return f64::INFINITY;
     }
-    let scale = if m >= 2.0_f64.powi(510) {
-        2.0_f64.powi(-600)
-    } else if m <= 2.0_f64.powi(-511) {
-        2.0_f64.powi(600)
+    let scale = if m >= TWO_P510 {
+        TWO_M600
+    } else if m <= TWO_M511 {
+        TWO_P600
     } else {
         1.0
     };
     let (x, y) = (dx * scale, dy * scale);
-    (x * x + y * y).sqrt() / scale
+    elementa::f64::sqrt(x * x + y * y) / scale
 }
 
 /// The `f64` distance from `p` to the closed segment `ab`: the clamped
 /// projection, then the norm (bound in the module documentation). When the
 /// projection's products overflow, falls back to the nearer endpoint,
 /// which errs by at most the segment's (then astronomical) length.
-fn point_segment(p: Coord2d, a: Coord2d, b: Coord2d) -> f64 {
+#[cfg(test)]
+pub(crate) fn point_segment(p: Coord2d, a: Coord2d, b: Coord2d) -> f64 {
     let (ux, uy) = (b.x - a.x, b.y - a.y);
     let (wx, wy) = (p.x - a.x, p.y - a.y);
     let dot = wx * ux + wy * uy;
     let len2 = ux * ux + uy * uy;
     if !dot.is_finite() || !len2.is_finite() {
-        return norm(wx, wy).min(norm(p.x - b.x, p.y - b.y));
+        return fminimum(norm(wx, wy), norm(p.x - b.x, p.y - b.y));
     }
     if dot <= 0.0 || len2 == 0.0 {
         return norm(wx, wy);
@@ -736,15 +777,19 @@ fn point_segment(p: Coord2d, a: Coord2d, b: Coord2d) -> f64 {
 }
 
 /// The `f64` distance between two elements of non-intersecting geometries.
+#[cfg(test)]
 pub(crate) fn pair_distance(a: Element, b: Element) -> f64 {
     match (a, b) {
         (Element::Point(p), Element::Point(q)) => norm(p.x - q.x, p.y - q.y),
         (Element::Point(p), Element::Segment(s, t))
         | (Element::Segment(s, t), Element::Point(p)) => point_segment(p, s, t),
-        (Element::Segment(a1, a2), Element::Segment(b1, b2)) => point_segment(a1, b1, b2)
-            .min(point_segment(a2, b1, b2))
-            .min(point_segment(b1, a1, a2))
-            .min(point_segment(b2, a1, a2)),
+        (Element::Segment(a1, a2), Element::Segment(b1, b2)) => fminimum(
+            fminimum(
+                fminimum(point_segment(a1, b1, b2), point_segment(a2, b1, b2)),
+                point_segment(b1, a1, a2),
+            ),
+            point_segment(b2, a1, a2),
+        ),
     }
 }
 
@@ -754,7 +799,7 @@ pub(crate) fn distance_brute(ea: &[Element], eb: &[Element]) -> f64 {
     let mut best = f64::INFINITY;
     for &a in ea {
         for &b in eb {
-            best = best.min(pair_distance(a, b));
+            best = fmin(best, pair_distance(a, b));
         }
     }
     best
@@ -765,37 +810,40 @@ pub(crate) fn distance_brute(ea: &[Element], eb: &[Element]) -> f64 {
 /// rounded upward: the pruning [`distance_indexed`] applies, by the same
 /// argument (a skipped pair's computed value exceeds the running `best`, so
 /// it cannot be the minimum). While no pair has been computed the radius is
-/// infinite and nothing is skipped.
+/// infinite and nothing is skipped. Pairs are compared by their keys, and
+/// `best` is the finished distance of the least key so far, which is the
+/// value form's running `fminimum` at every step, so the radii and the
+/// result are the value form's.
 pub(crate) fn distance_pruned(ea: &[Element], eb: &[Element], delta: f64) -> f64 {
     // A first pass over the pairs whose boxes overlap, the likeliest to be
     // nearest, so the pruning radius is small from the start. Its values
     // are pair distances like any other, so the minimum is unchanged.
-    let mut best = f64::INFINITY;
+    let mut best = Nearest::new();
     for &a in ea {
         let (lo, hi) = a.corners();
         for &b in eb {
             let (m, k) = b.corners();
             if lo.x <= k.x && m.x <= hi.x && lo.y <= k.y && m.y <= hi.y {
-                best = best.min(pair_distance(a, b));
+                best.offer(pair_key(a, b));
             }
         }
     }
     for &a in ea {
-        let r = (best + delta).next_up();
+        let r = next_up(best.value() + delta);
         if !r.is_finite() {
             for &b in eb {
-                best = best.min(pair_distance(a, b));
+                best.offer(pair_key(a, b));
             }
             continue;
         }
         let w = grow_outward(a.corners(), r);
         for &b in eb {
             if box_meets(b.corners(), &w) {
-                best = best.min(pair_distance(a, b));
+                best.offer(pair_key(a, b));
             }
         }
     }
-    best
+    best.value()
 }
 
 /// The same minimum through the box index, pruning with the shrinking
@@ -814,23 +862,24 @@ pub(crate) fn distance_indexed(
     };
     let index = element_index(indexed)?;
     // A finite seed, so the first window is finite: the first pair.
-    let mut best = pair_distance(probe[0], indexed[0]);
+    let mut best = Nearest::new();
+    best.offer(pair_key(probe[0], indexed[0]));
     for &e in probe {
         // Upward: `fl(best + δ)` can land below the exact sum; one
         // `next_up` lands at or above it, so the radius never understates
         // `best + δ` and the pruning argument holds.
-        let r = (best + delta).next_up();
+        let r = next_up(best.value() + delta);
         if !r.is_finite() {
             // An infinite radius prunes nothing: scan this element.
             for &other in indexed {
-                best = best.min(pair_distance(e, other));
+                best.offer(pair_key(e, other));
             }
             continue;
         }
         let window = grow_outward(e.corners(), r);
         index.candidates(&window, |id| {
-            best = best.min(pair_distance(e, indexed[id as usize]));
+            best.offer(pair_key(e, indexed[id as usize]));
         });
     }
-    Ok(best)
+    Ok(best.value())
 }

@@ -29,6 +29,8 @@
 //! and those taking bare coordinates are wrapped in a finiteness check that
 //! returns an error instead of reaching the fallback.
 
+use crate::minmax::{fmax, fmin};
+use alloc::vec::Vec;
 use arithmetica::{Sign, orient2d};
 
 use crate::types::Coord2d;
@@ -53,10 +55,10 @@ pub(crate) fn orient(a: Coord2d, b: Coord2d, c: Coord2d) -> Sign {
 /// The bounding-box test is exact (it compares stored coordinates) and is
 /// applied first only because it is cheaper than `orient2d`.
 pub(crate) fn on_segment(p: Coord2d, a: Coord2d, b: Coord2d) -> bool {
-    p.x >= a.x.min(b.x)
-        && p.x <= a.x.max(b.x)
-        && p.y >= a.y.min(b.y)
-        && p.y <= a.y.max(b.y)
+    p.x >= fmin(a.x, b.x)
+        && p.x <= fmax(a.x, b.x)
+        && p.y >= fmin(a.y, b.y)
+        && p.y <= fmax(a.y, b.y)
         && orient(a, b, p) == Sign::Zero
 }
 
@@ -254,7 +256,7 @@ fn cuts_along(a: Coord2d, b: Coord2d, outer: &LinearRing) -> Vec<Coord2d> {
 ///   is decided by an exact wedge test there (`chord_departs_inward`).
 ///
 /// The answer is `SharedEdge` if any sub-edge is **along** the boundary, and
-/// otherwise `Inside`, `Outside` or `Crossing` by whether the sub-edges are
+/// otherwise `Inside`, `Outside`, or `Crossing` by whether the sub-edges are
 /// all inside, all outside, or mixed.
 ///
 /// # Why one vertex does not decide
@@ -363,10 +365,10 @@ fn self_contacts_scan(v: &[Coord2d], first_only: bool) -> Vec<(usize, usize)> {
     }
     let edge = |i: usize| (v[i], v[(i + 1) % n]);
     let boxes_meet = |(a, b): (Coord2d, Coord2d), (c, d): (Coord2d, Coord2d)| {
-        a.x.min(b.x) <= c.x.max(d.x)
-            && c.x.min(d.x) <= a.x.max(b.x)
-            && a.y.min(b.y) <= c.y.max(d.y)
-            && c.y.min(d.y) <= a.y.max(b.y)
+        fmin(a.x, b.x) <= fmax(c.x, d.x)
+            && fmin(c.x, d.x) <= fmax(a.x, b.x)
+            && fmin(a.y, b.y) <= fmax(c.y, d.y)
+            && fmin(c.y, d.y) <= fmax(a.y, b.y)
     };
 
     for i in 0..n {
@@ -424,8 +426,8 @@ fn self_contacts_scan(v: &[Coord2d], first_only: bool) -> Vec<(usize, usize)> {
 fn self_contacts_sweep(v: &[Coord2d], first_only: bool) -> Vec<(usize, usize)> {
     let n = v.len();
     let edge = |i: usize| (v[i], v[(i + 1) % n]);
-    let lo: Vec<f64> = (0..n).map(|i| v[i].x.min(v[(i + 1) % n].x)).collect();
-    let hi: Vec<f64> = (0..n).map(|i| v[i].x.max(v[(i + 1) % n].x)).collect();
+    let lo: Vec<f64> = (0..n).map(|i| fmin(v[i].x, v[(i + 1) % n].x)).collect();
+    let hi: Vec<f64> = (0..n).map(|i| fmax(v[i].x, v[(i + 1) % n].x)).collect();
     let lo_x = |i: usize| lo[i];
     let hi_x = |i: usize| hi[i];
     // (first edge, 0 for the consecutive pair or 1 for the others, second).
@@ -450,7 +452,7 @@ fn self_contacts_sweep(v: &[Coord2d], first_only: bool) -> Vec<(usize, usize)> {
                 continue; // consecutive: the fold-back test above
             }
             let (c, d) = edge(m);
-            if a.y.min(b.y) > c.y.max(d.y) || c.y.min(d.y) > a.y.max(b.y) {
+            if fmin(a.y, b.y) > fmax(c.y, d.y) || fmin(c.y, d.y) > fmax(a.y, b.y) {
                 continue;
             }
             let ((p, q), (r, t)) = (edge(i), edge(j));
@@ -1069,8 +1071,11 @@ mod tests {
         // A convex polygon of many vertices: no contact at all.
         let ring: Vec<Coord2d> = (0..400)
             .map(|k| {
-                let t = std::f64::consts::TAU * f64::from(k) / 400.0;
-                Coord2d::new(1000.0 * t.cos(), 1000.0 * t.sin())
+                let t = core::f64::consts::TAU * f64::from(k) / 400.0;
+                Coord2d::new(
+                    1000.0 * elementa::f64::cos(t),
+                    1000.0 * elementa::f64::sin(t),
+                )
             })
             .collect();
         assert!(self_contacts_sweep(&ring, false).is_empty());

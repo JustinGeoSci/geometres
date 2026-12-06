@@ -15,7 +15,7 @@
 //! silently before construction. This is the only silent removal; consecutive
 //! duplicates elsewhere in the sequence remain an error.
 
-use std::sync::OnceLock;
+use alloc::vec::Vec;
 
 use crate::GeometryError;
 use crate::exact::kernel as exact;
@@ -40,19 +40,18 @@ use crate::types::envelope::Envelope;
 ///   (The pair `coords[n-1]` / `coords[0]` is checked after any OGC
 ///   closing vertex has been stripped.)
 ///
-/// # The cached box
+/// # The kept box
 ///
-/// A ring keeps its bounding box once it is first asked for, so
+/// A ring computes its bounding box when it is built and keeps it, so
 /// [`LinearRing::envelope`] and every operation that screens a ring by its
-/// box pay the pass over the vertices once per ring, not once per call.
-/// It is computed on first use, not at construction, so an operation that
-/// builds rings and never asks for their boxes pays nothing for it. The box
-/// is a function of the coordinates; it takes no part in equality or in the
-/// `Debug` output, which are those of the coordinates alone.
+/// box read plain fields each time rather than pass over the vertices.
+/// Building a ring pays that one pass. The box is a function of the
+/// coordinates; it takes no part in equality or in the `Debug` output, which
+/// are those of the coordinates alone.
 #[derive(Clone)]
 pub struct LinearRing {
     coords: CoordSeq,
-    bbox: OnceLock<Bbox>,
+    bbox: Bbox,
 }
 
 impl PartialEq for LinearRing {
@@ -62,7 +61,7 @@ impl PartialEq for LinearRing {
 }
 
 // The box is derived from the coordinates and left out on purpose, so the
-// output is the coordinates' alone, as it was before the box was cached.
+// output is the coordinates' alone, as it was before the box was kept.
 #[allow(clippy::missing_fields_in_debug)]
 impl core::fmt::Debug for LinearRing {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -79,8 +78,8 @@ impl LinearRing {
     pub(crate) fn from_valid(coords: CoordSeq) -> Self {
         debug_assert!(coords.len() >= 3);
         Self {
+            bbox: bbox_of(coords.as_slice()),
             coords,
-            bbox: OnceLock::new(),
         }
     }
 
@@ -107,7 +106,7 @@ impl LinearRing {
     ///   NaN or infinite.
     /// - [`GeometryError::InsufficientVertices`] if fewer than 3 vertices
     ///   remain after stripping, counted before repeats are checked (so
-    ///   `[a, b, b]` is a [`ConsecutiveDuplicateVertices`] error).
+    ///   `[a, b, b]` is a [`ConsecutiveDuplicateVertices`](GeometryError::ConsecutiveDuplicateVertices) error).
     /// - [`GeometryError::ConsecutiveDuplicateVertices`] if any non-closing
     ///   consecutive pair is identical (or the wrap-around pair after the
     ///   closing vertex strip).
@@ -150,8 +149,8 @@ impl LinearRing {
         }
 
         Ok(Self {
+            bbox: bbox_of(coords.as_slice()),
             coords,
-            bbox: OnceLock::new(),
         })
     }
 
@@ -199,6 +198,11 @@ impl LinearRing {
 
     /// The ring's axis-aligned bounding box.
     ///
+    /// The bounds are a function of the ring alone, bit for bit: every
+    /// rotation and either direction of the vertex list gives the same
+    /// envelope. Where `-0.0` and `0.0` both sit at an extreme, the lower
+    /// bound is `-0.0` and the upper bound is `0.0`.
+    ///
     /// Cannot fail for a constructed ring: every coordinate is finite by
     /// `check_coords` and the minimum of a nonempty set is never greater than
     /// its maximum. The `Result` is propagated rather than unwrapped because
@@ -215,9 +219,9 @@ impl LinearRing {
     }
 
     /// The box `(min_x, min_y, max_x, max_y)`: the values
-    /// [`LinearRing::envelope`] returns, computed on first use and kept.
+    /// [`LinearRing::envelope`] returns, kept from construction.
     pub(crate) fn bbox(&self) -> Bbox {
-        *self.bbox.get_or_init(|| bbox_of(self.coords.as_slice()))
+        self.bbox
     }
 
     /// Return `true` if the ring has no self-intersections.
@@ -271,6 +275,7 @@ impl LinearRing {
 )]
 mod tests {
     use super::*;
+    use elementa::f64::{fabs, fmax, fmin};
 
     fn c(x: f64, y: f64) -> Coord2d {
         Coord2d::new(x, y)
@@ -360,7 +365,7 @@ mod tests {
     fn signed_area_magnitude_correct() {
         let ring = LinearRing::new(unit_square_ccw()).unwrap();
         // Unit square: area = 1.0
-        assert!((ring.signed_area() - 1.0).abs() < 1e-12);
+        assert!(fabs(ring.signed_area() - 1.0) < 1e-12);
     }
 
     #[test]
@@ -387,10 +392,10 @@ mod tests {
     fn fresh_box(cs: &[Coord2d]) -> [u64; 4] {
         let (mut x0, mut y0, mut x1, mut y1) = (cs[0].x, cs[0].y, cs[0].x, cs[0].y);
         for p in cs {
-            x0 = x0.min(p.x);
-            y0 = y0.min(p.y);
-            x1 = x1.max(p.x);
-            y1 = y1.max(p.y);
+            x0 = fmin(x0, p.x);
+            y0 = fmin(y0, p.y);
+            x1 = fmax(x1, p.x);
+            y1 = fmax(y1, p.y);
         }
         [x0.to_bits(), y0.to_bits(), x1.to_bits(), y1.to_bits()]
     }
@@ -451,6 +456,39 @@ mod tests {
         }
     }
 
+    /// The kept box, read again and from clones made before and after the
+    /// first read, is the box of the coordinates, for both zeros,
+    /// subnormals, and magnitudes near the ends of the range.
+    #[test]
+    fn the_box_reads_back_again_and_from_clones() {
+        use crate::types::LineString;
+        let sets: [&[(f64, f64)]; 3] = [
+            &[(-0.0, 0.0), (1.0, -0.0), (0.0, 1.0)],
+            &[
+                (f64::MIN_POSITIVE, -1.0e300),
+                (1.0e300, f64::from_bits(1)),
+                (-1.5e-300, 7.25e299),
+            ],
+            &[(-3.0, 2.0), (4.5, -6.25), (0.125, 9.0)],
+        ];
+        for pts in sets {
+            let cs: Vec<Coord2d> = pts.iter().map(|&(x, y)| c(x, y)).collect();
+            let want = fresh_box(&cs);
+            let ring = LinearRing::new(CoordSeq::new(cs.clone())).unwrap();
+            let before = ring.clone();
+            assert_eq!(box_bits(ring.bbox()), want);
+            assert_eq!(box_bits(ring.bbox()), want, "read again");
+            assert_eq!(box_bits(ring.clone().bbox()), want, "from a clone after");
+            assert_eq!(box_bits(before.bbox()), want, "from a clone before");
+            let line = LineString::new(CoordSeq::new(cs.clone())).unwrap();
+            let before = line.clone();
+            assert_eq!(box_bits(line.bbox()), want);
+            assert_eq!(box_bits(line.bbox()), want, "read again");
+            assert_eq!(box_bits(line.clone().bbox()), want, "from a clone after");
+            assert_eq!(box_bits(before.bbox()), want, "from a clone before");
+        }
+    }
+
     /// The box takes no part in equality or `Debug`, which stay those of
     /// the coordinates.
     #[test]
@@ -466,5 +504,50 @@ mod tests {
             format!("LineString {{ coords: {:?} }}", line.coords())
         );
         assert_eq!(ring, LinearRing::new(unit_square_ccw()).unwrap());
+    }
+
+    /// `envelope` is invariant under rotation and reversal of the vertex
+    /// list, bit for bit, including where both zeros sit at an extreme: the
+    /// lower bound is then `-0.0` and the upper bound `0.0`.
+    #[test]
+    fn envelope_is_invariant_under_rotation_and_direction() {
+        let rings: [&[(f64, f64)]; 4] = [
+            &[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (-0.0, 2.0)],
+            &[(-0.0, -0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)],
+            &[(0.0, -1.0), (1.0, -0.0), (0.0, 1.0), (-1.0, 0.0)],
+            &[(-2.0, 0.0), (-0.0, -2.0), (0.0, 0.0), (-0.0, 2.0)],
+        ];
+        let bits = |e: Envelope| {
+            let (lo, hi) = (e.min(), e.max());
+            [
+                lo.x.to_bits(),
+                lo.y.to_bits(),
+                hi.x.to_bits(),
+                hi.y.to_bits(),
+            ]
+        };
+        for pts in rings {
+            let n = pts.len();
+            let mut seen = Vec::new();
+            for rot in 0..n {
+                for rev in [false, true] {
+                    let mut v: Vec<(f64, f64)> = pts.to_vec();
+                    v.rotate_left(rot);
+                    if rev {
+                        v.reverse();
+                    }
+                    let e = LinearRing::new(seq(&core::hint::black_box(v)))
+                        .unwrap()
+                        .envelope()
+                        .unwrap();
+                    seen.push(bits(e));
+                }
+            }
+            assert!(seen.windows(2).all(|w| w[0] == w[1]), "{pts:?}: {seen:?}");
+            let xs = pts.iter().map(|p| p.0);
+            if xs.clone().any(|x| x == 0.0) && xs.clone().all(|x| x >= 0.0) {
+                assert_eq!(seen[0][0], (-0.0f64).to_bits(), "{pts:?}");
+            }
+        }
     }
 }

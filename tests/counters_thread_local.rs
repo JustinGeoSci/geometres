@@ -17,6 +17,7 @@
 #![cfg(feature = "unstable-counters")]
 #![allow(clippy::unwrap_used)]
 
+use elementa::f64::round;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -37,10 +38,10 @@ fn ngon(cx: f64, cy: f64, r: f64, n: usize) -> Polygon {
     let pts: Vec<(f64, f64)> = (0..n)
         .map(|k| {
             #[allow(clippy::cast_precision_loss)]
-            let t = std::f64::consts::TAU * k as f64 / n as f64;
+            let t = core::f64::consts::TAU * k as f64 / n as f64;
             (
-                ((cx + r * t.cos()) * 64.0).round() / 64.0,
-                ((cy + r * t.sin()) * 64.0).round() / 64.0,
+                round((cx + r * elementa::f64::cos(t)) * 64.0) / 64.0,
+                round((cy + r * elementa::f64::sin(t)) * 64.0) / 64.0,
             )
         })
         .collect();

@@ -52,12 +52,14 @@ use crate::GeometryError;
 use crate::ops::certified_twice_area_edges;
 use crate::types::{CoordSeq, LinearRing, Polygon, validate_hole_placement};
 use crate::types3d::LinearRing3d;
+use alloc::{vec, vec::Vec};
 
 /// A 3D polygon with an exterior ring and zero or more interior hole rings.
 ///
-/// # Winding Order Convention (read this before using tilted geometry)
+/// # Winding order convention
 ///
-/// `Polygon3d::new()` enforces winding relative to the **+Z axis**:
+/// Read this before using tilted geometry. `Polygon3d::new()` enforces
+/// winding relative to the **+Z axis**.
 ///
 /// - The **exterior** ring must be counterclockwise when viewed from above
 ///   (+Z), i.e. the Z component of its Newell normal must be positive.
@@ -257,6 +259,7 @@ fn checked_nz(ring_xy: &LinearRing) -> Result<f64, GeometryError> {
 mod tests {
     use super::*;
     use crate::types3d::{Coord3d, CoordSeq3d};
+    use elementa::f64::{fabs, ldexp};
 
     fn ring(pts: &[(f64, f64, f64)]) -> LinearRing3d {
         LinearRing3d::new(CoordSeq3d::new(
@@ -402,7 +405,7 @@ mod tests {
     /// perimeter the old degeneracy threshold used.
     fn ring_perimeter(ring: &LinearRing3d) -> f64 {
         ring.edges()
-            .map(|(a, b)| (b.x - a.x).hypot(b.y - a.y).hypot(b.z - a.z))
+            .map(|(a, b)| elementa::f64::hypot3(b.x - a.x, b.y - a.y, b.z - a.z))
             .sum()
     }
 
@@ -411,7 +414,7 @@ mod tests {
     /// degeneracy threshold.
     fn native_checked_nz(r: &LinearRing3d) -> Result<f64, GeometryError> {
         let nz = r.newell_normal()[2];
-        if (nz * 0.5).abs() < f64::EPSILON * ring_perimeter(r) * ring_perimeter(r) {
+        if fabs(nz * 0.5) < f64::EPSILON * ring_perimeter(r) * ring_perimeter(r) {
             return Err(GeometryError::DegenerateRing);
         }
         Ok(nz)
@@ -508,7 +511,7 @@ mod tests {
     /// the ring as degenerate. Both orders.
     #[test]
     fn the_native_sum_refused_a_ring_two_hundred_times_the_threshold() {
-        let h = 2f64.powi(-33);
+        let h = ldexp(1.0, -33);
         let ccw = ring(&[
             (1_450_000.0, 550_000.0, 700.0),
             (1_450_016.0, 550_016.0, 650.0),

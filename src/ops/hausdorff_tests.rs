@@ -28,6 +28,7 @@ use crate::types::{
     Coord2d, CoordSeq, Geometry, GeometryCollection, LineString, LinearRing, MultiLineString,
     MultiPoint, Point, Polygon,
 };
+use elementa::f64::{clamp, floor, fmax, fmin, next_down};
 
 // ===========================================================================
 // Fixtures
@@ -125,8 +126,8 @@ fn random_geometry(rng: &mut Rng, ox: i64, oy: i64, s: i64) -> Geometry {
         }
         4 => {
             let (a, b) = (p(), p());
-            let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
-            let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+            let (x0, x1) = (fmin(a.0, b.0), fmax(a.0, b.0));
+            let (y0, y1) = (fmin(a.1, b.1), fmax(a.1, b.1));
             if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
                 Geometry::Polygon(rect(
                     ox as f64,
@@ -141,7 +142,7 @@ fn random_geometry(rng: &mut Rng, ox: i64, oy: i64, s: i64) -> Geometry {
         _ => {
             let (x0, y0) = (ox as f64, oy as f64);
             let w = s.max(4) as f64;
-            let q = (w / 4.0).floor();
+            let q = floor(w / 4.0);
             Geometry::Polygon(holed(
                 x0,
                 y0,
@@ -268,19 +269,19 @@ fn estimate(a: &Geometry, b: &Geometry) -> f64 {
         let tt = if l == 0.0 {
             0.0
         } else {
-            (((px - ax) * ux + (py - ay) * uy) / l).clamp(0.0, 1.0)
+            clamp(((px - ax) * ux + (py - ay) * uy) / l, 0.0, 1.0)
         };
-        (px - ax - tt * ux).hypot(py - ay - tt * uy)
+        elementa::f64::hypot(px - ax - tt * ux, py - ay - tt * uy)
     };
     let dir = |x: &Geometry, y: &Geometry| {
         let (mut vs, mut es) = (Vec::new(), Vec::new());
         ivertices(x, &mut vs);
         ilinework(y, &mut es);
         vs.iter()
-            .map(|&v| es.iter().map(|&e| seg(v, e)).fold(f64::INFINITY, f64::min))
-            .fold(0.0, f64::max)
+            .map(|&v| es.iter().map(|&e| seg(v, e)).fold(f64::INFINITY, fmin))
+            .fold(0.0, fmax)
     };
-    dir(a, b).max(dir(b, a))
+    fmax(dir(a, b), dir(b, a))
 }
 
 // ===========================================================================
@@ -322,7 +323,7 @@ fn the_predicate_equals_an_i128_brute_force() {
             let b = random_geometry(&mut rng, ox + shift, oy, sb);
             (a, b)
         };
-        let e = estimate(&a, &b).floor() as i64;
+        let e = floor(estimate(&a, &b)) as i64;
         for k in [e - 1, e, e + 1, 0] {
             if k < 0 {
                 continue;
@@ -368,7 +369,7 @@ fn a_point_inside_a_polygon_is_measured_to_its_rings() {
     assert_eq!(hausdorff_distance(&square, &marks).unwrap(), 5.0);
     assert_eq!(hausdorff_distance(&marks, &square).unwrap(), 5.0);
     assert!(hausdorff_within(&square, &marks, 5.0).unwrap());
-    assert!(!hausdorff_within(&square, &marks, 5.0_f64.next_down()).unwrap());
+    assert!(!hausdorff_within(&square, &marks, next_down(5.0_f64)).unwrap());
 }
 
 #[test]
@@ -377,7 +378,7 @@ fn a_vertex_nearest_a_segment_interior_is_measured_to_the_segment() {
     let a = line(&[(0.0, 1.0), (5.0, 1.0), (10.0, 1.0)]);
     let b = line(&[(0.0, 0.0), (10.0, 0.0)]);
     assert!(hausdorff_within(&a, &b, 1.0).unwrap());
-    assert!(!hausdorff_within(&a, &b, 1.0_f64.next_down()).unwrap());
+    assert!(!hausdorff_within(&a, &b, next_down(1.0_f64)).unwrap());
     assert_eq!(hausdorff_distance(&a, &b).unwrap(), 1.0);
 }
 
@@ -501,7 +502,7 @@ fn the_indexed_paths_equal_the_exhaustive_ones() {
         let brute = directed_brute(&va, &eb);
         let idx = directed_indexed(&va, &eb, delta).unwrap();
         assert_eq!(brute.to_bits(), idx.to_bits(), "bit for bit");
-        for d in [brute, brute.next_down(), brute * 0.5, brute * 2.0] {
+        for d in [brute, next_down(brute), brute * 0.5, brute * 2.0] {
             let want = va.iter().all(|&v| {
                 eb.iter()
                     .any(|&e| super::distance::pair_within(Element::Point(v), e, d))

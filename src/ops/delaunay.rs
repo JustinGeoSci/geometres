@@ -86,13 +86,14 @@
 //! circle through its two points contains the points between them.) An
 //! input with no coordinates gives the empty triangulation.
 
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{vec, vec::Vec};
 use core::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
 
 use arithmetica::Sign;
 
 use crate::GeometryError;
-use crate::ops::basic::{coords_of, key, lex};
+use crate::ops::basic::{coords_of, key, lex, number_by_first_occurrence, pair_in_order};
 use crate::predicates::{Relatable, borrowed};
 use crate::types::{
     Coord2d, CoordSeq, Geometry, GeometryCollection, LineString, LinearRing, MultiLineString,
@@ -334,7 +335,7 @@ impl Mesh<'_> {
         // neighbor is outside the cavity, keyed by its first vertex. The
         // cavity is a disk, so the boundary is one directed cycle and each
         // key occurs once; a collision reports the invariant broken.
-        let mut boundary: HashMap<u32, (u32, u32)> = HashMap::new();
+        let mut boundary: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
         let mut start = GHOST;
         for &t in &cavity {
             for i in 0..3 {
@@ -487,27 +488,27 @@ fn first_fan<'p>(
 /// undirected edge. Fails if any edge is traversed other than exactly
 /// twice, which the construction above cannot produce.
 fn wire_all(tris: &mut [Tri]) -> Result<(), Broken> {
-    let mut open: HashMap<(u32, u32), (u32, usize)> = HashMap::new();
-    for t in 0..tris.len() {
-        let ti = u32::try_from(t).map_err(|_| Broken)?;
-        for i in 0..3 {
-            let a = tris[t].v[(i + 1) % 3];
-            let b = tris[t].v[(i + 2) % 3];
-            let k = (a.min(b), a.max(b));
-            match open.remove(&k) {
-                Some((t2, j)) => {
-                    tris[t].n[i] = t2;
-                    tris[t2 as usize].n[j] = ti;
-                }
-                None => {
-                    if open.insert(k, (ti, i)).is_some() {
-                        return Err(Broken);
-                    }
-                }
-            }
-        }
+    // Traversal `h` is edge `h % 3` of triangle `h / 3`, keyed by its
+    // vertices in increasing order.
+    let edges: Vec<(u32, u32)> = tris
+        .iter()
+        .flat_map(|t| {
+            (0..3).map(move |i| {
+                let (a, b) = (t.v[(i + 1) % 3], t.v[(i + 2) % 3]);
+                (a.min(b), a.max(b))
+            })
+        })
+        .collect();
+    let (pairs, unpaired) = pair_in_order(&edges);
+    if unpaired {
+        return Err(Broken);
     }
-    if open.is_empty() { Ok(()) } else { Err(Broken) }
+    for (h1, h2) in pairs {
+        let (t1, i1, t2, i2) = (h1 / 3, h1 % 3, h2 / 3, h2 % 3);
+        tris[t1].n[i1] = u32::try_from(t2).map_err(|_| Broken)?;
+        tris[t2].n[i2] = u32::try_from(t1).map_err(|_| Broken)?;
+    }
+    Ok(())
 }
 
 // ======================================================================
@@ -571,7 +572,7 @@ fn canonical_triangles(mesh: &Mesh<'_>) -> Result<Vec<[u32; 3]>, Broken> {
         }
     }
     let mut out = Vec::with_capacity(reals.len());
-    let mut multi: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut multi: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for &ti in &reals {
         let r = find(&mut parent, ti);
         if size[r as usize] == 1 {
@@ -593,8 +594,8 @@ fn canonical_triangles(mesh: &Mesh<'_>) -> Result<Vec<[u32; 3]>, Broken> {
 /// inscribed in an empty circle, so its boundary is one directed cycle and
 /// the fan triangles are counterclockwise.
 fn fan_face(mesh: &Mesh<'_>, members: &[u32], out: &mut Vec<[u32; 3]>) -> Result<(), Broken> {
-    let set: HashSet<u32> = members.iter().copied().collect();
-    let mut next: HashMap<u32, u32> = HashMap::new();
+    let set: BTreeSet<u32> = members.iter().copied().collect();
+    let mut next: BTreeMap<u32, u32> = BTreeMap::new();
     for &t in members {
         let tri = mesh.tri(t);
         for i in 0..3 {
@@ -723,13 +724,10 @@ impl Triangulation {
 ///   the certification re-check fails, which is expected never to occur
 ///   (see src/ops/delaunay.rs).
 pub fn delaunay(g: &impl Relatable) -> Result<Triangulation, GeometryError> {
-    let mut seen: HashSet<(u64, u64)> = HashSet::new();
-    let mut points: Vec<Coord2d> = Vec::new();
-    for c in coords_of(borrowed(g)) {
-        if seen.insert(key(c)) {
-            points.push(c);
-        }
-    }
+    let cs = coords_of(borrowed(g));
+    let keys: Vec<(u64, u64)> = cs.iter().map(|&c| key(c)).collect();
+    let (_, first) = number_by_first_occurrence(&keys);
+    let points: Vec<Coord2d> = first.into_iter().map(|i| cs[i]).collect();
     if u32::try_from(points.len()).unwrap_or(GHOST) == GHOST {
         return Err(GeometryError::TooManyEntries {
             count: points.len(),
@@ -742,7 +740,7 @@ pub fn delaunay(g: &impl Relatable) -> Result<Triangulation, GeometryError> {
 }
 
 /// Builds the triangulation of deduplicated `points` (the module
-/// documentation's construction, canonicalization and certification).
+/// documentation's construction, canonicalization, and certification).
 fn build(points: Vec<Coord2d>) -> Result<Triangulation, Broken> {
     let mut order: Vec<u32> = (0..u32::try_from(points.len()).map_err(|_| Broken)?).collect();
     order.sort_unstable_by(|&i, &j| {

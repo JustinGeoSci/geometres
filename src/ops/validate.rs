@@ -25,7 +25,7 @@
 //! `CoordSeq` is the one type in the crate that can hold anything a
 //! constructor refuses (too few vertices, repeats, a self-crossing, either
 //! winding, a non-finite coordinate) while still being coordinates and
-//! nothing else: no record, schema, reference system or format.
+//! nothing else: no record, schema, reference system, or format.
 //!
 //! # The checks, per ring
 //!
@@ -122,6 +122,7 @@ pub use parts::validate_multipolygon;
 use crate::exact::kernel::self_contacts;
 use crate::types::ring_is_degenerate;
 use crate::types::{Coord2d, CoordSeq, LinearRing};
+use alloc::vec::Vec;
 use between::Prepared;
 
 // ===========================================================================
@@ -133,7 +134,7 @@ use between::Prepared;
 /// are found.
 ///
 /// Every variant is a statement about coordinates and indices into the
-/// caller's input. Nothing here names a record, a schema, a reference system
+/// caller's input. Nothing here names a record, a schema, a reference system,
 /// or a format; a consumer that wants per-feature reporting wraps a
 /// `Vec<ValidityIssue>` with its own identifier.
 #[non_exhaustive]

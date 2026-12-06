@@ -9,6 +9,10 @@
 //!   plain `f64` shoelace sum can get the sign wrong, only the sign is
 //!   compared, and it must be exact.
 //! - `length` of axis-parallel lines, which is exact.
+//! - `edge_length` against an exact oracle of correctly rounded results
+//!   (`data/edge_length_cases.txt`, each root decided in exact rational
+//!   arithmetic), and an ignored writer whose output an external exact
+//!   checker compares with the documented bound of `length`.
 //! - `distance` is `0.0` exactly when the operands intersect and positive
 //!   otherwise; `dwithin` at `0` is `intersects`, and `dwithin` is monotone
 //!   in its distance.
@@ -17,14 +21,17 @@
     clippy::unwrap_used,
     clippy::float_cmp,
     clippy::cast_possible_truncation,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    clippy::many_single_char_names
 )]
 
 mod common;
 
 use common::{Rng, geometries, jagged, line, ring};
-use geometres::ops::{area, distance, dwithin, length, signed_area};
+use elementa::f64::fabs;
+use geometres::ops::{area, distance, dwithin, edge_length, length, signed_area};
 use geometres::predicates::intersects;
+use geometres::types::Coord2d;
 use geometres::types::{Geometry, LinearRing, Polygon};
 
 /// Twice the signed area of a ring of integer coordinates, exactly.
@@ -95,7 +102,7 @@ fn length_of_axis_parallel_lines_is_exact() {
         for i in 0..=rng.below(20) {
             let (x, y) = pts[pts.len() - 1];
             let step = rng.int(1, 500) * if rng.one_in(2) { 1.0 } else { -1.0 };
-            want += step.abs();
+            want += fabs(step);
             pts.push(if i % 2 == 0 {
                 (x + step, y)
             } else {
@@ -160,10 +167,78 @@ fn dwithin_agrees_with_distance_away_from_the_threshold() {
         for b in &gs {
             let dist = distance(a, b).unwrap();
             for d in [0.5, 1.0, 1.5, 3.0] {
-                if (dist - d).abs() > 1e-9 {
+                if fabs(dist - d) > 1e-9 {
                     assert_eq!(dwithin(a, b, d).unwrap(), dist <= d, "{dist} vs {d}");
                 }
             }
         }
     }
+}
+
+/// `edge_length` is the correctly rounded norm of the computed differences
+/// on every case of the exact oracle: parcel-like edges, every scale from
+/// subnormal to near overflow, axis-aligned and Pythagorean edges, and
+/// cancelling differences.
+#[test]
+fn edge_length_matches_the_correctly_rounded_oracle() {
+    let data = include_str!("data/edge_length_cases.txt");
+    let mut n = 0;
+    for line in data
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let v: Vec<f64> = line
+            .split(' ')
+            .map(|h| f64::from_bits(u64::from_str_radix(h, 16).unwrap()))
+            .collect();
+        let got = edge_length(Coord2d::new(v[0], v[1]), Coord2d::new(v[2], v[3]));
+        assert_eq!(got.to_bits(), v[4].to_bits(), "edge {line}");
+        n += 1;
+    }
+    assert!(n >= 3_000, "{n} cases");
+}
+
+/// A uniform value in `[0, 1)` from the test generator.
+fn unit(r: &mut Rng) -> f64 {
+    (r.next() >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// Writes `length_cases.csv` to the temporary directory, for an external
+/// exact checker of `length`'s bound. Each line is one generated line string,
+/// `length;x,y;x,y;...` in bit patterns. The path can be overridden with
+/// `LENGTH_CASES_OUT`.
+#[test]
+#[ignore = "writes a case file to the temporary directory for an external checker"]
+fn write_length_cases_csv() {
+    use core::fmt::Write as _;
+    let path = std::env::var("LENGTH_CASES_OUT").unwrap_or_else(|_| {
+        std::env::temp_dir()
+            .join("length_cases.csv")
+            .to_string_lossy()
+            .into_owned()
+    });
+    let mut r = Rng::new(0x4C45_4E43);
+    let mut out = String::new();
+    for case in 0..600 {
+        let scale = [1e-6, 1.0, 1e3, 1e6, 1e150][case % 5];
+        let n = 2 + case % 60;
+        let mut pts = Vec::with_capacity(n);
+        let (mut x, mut y) = (1_440_000.0 * scale, 540_000.0 * scale);
+        for _ in 0..n {
+            x += (unit(&mut r) - 0.5) * scale;
+            y += (unit(&mut r) - 0.5) * scale;
+            pts.push(Coord2d::new(x, y));
+        }
+        let Ok(l) = geometres::types::LineString::new(geometres::types::CoordSeq::new(pts.clone()))
+        else {
+            continue;
+        };
+        write!(out, "{:016x}", length(&l).to_bits()).unwrap();
+        for p in &pts {
+            write!(out, ";{:016x},{:016x}", p.x.to_bits(), p.y.to_bits()).unwrap();
+        }
+        out.push('\n');
+    }
+    std::fs::write(&path, out).unwrap();
+    println!("length cases: wrote {path}");
 }

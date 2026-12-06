@@ -16,6 +16,7 @@
 use super::{frechet_distance, frechet_within, hausdorff_distance};
 use crate::GeometryError;
 use crate::types::{Coord2d, CoordSeq, LineString};
+use elementa::f64::{next_down, next_up, sqrt};
 
 struct Rng(u64);
 
@@ -111,7 +112,7 @@ fn enumerate(p: &[(i64, i64)], q: &[(i64, i64)]) -> i128 {
 
 /// `⌊√x⌋` for a non-negative integer.
 fn isqrt(x: i128) -> i64 {
-    let mut r = (x as f64).sqrt() as i128;
+    let mut r = sqrt(x as f64) as i128;
     while r * r > x {
         r -= 1;
     }
@@ -171,7 +172,7 @@ fn the_predicate_equals_an_i128_brute_force() {
             boundary += 1;
             let (a, b) = (line(&p), line(&q));
             assert!(frechet_within(&a, &b, r as f64).unwrap());
-            assert!(!frechet_within(&a, &b, (r as f64).next_down()).unwrap());
+            assert!(!frechet_within(&a, &b, next_down(r as f64)).unwrap());
         }
         cases += 1;
     }
@@ -228,7 +229,7 @@ fn the_predicate_is_not_the_rounded_value_compared() {
             .collect();
         cands.sort_unstable();
         let true_sq = *cands.iter().find(|&&c| brute_within(&p, &q, c)).unwrap();
-        for d in [value.next_down(), value, value.next_up()] {
+        for d in [next_down(value), value, next_up(value)] {
             let want = exact_le(true_sq, d);
             assert_eq!(frechet_within(&a, &b, d).unwrap(), want);
             disagreements += u32::from((value <= d) != want);
@@ -251,13 +252,13 @@ fn the_best_coupling_need_not_be_the_diagonal() {
     let p = line(&[(0, 0), (1, 0), (2, 0), (3, 0), (10, 0)]);
     let q = line(&[(0, 0), (7, 0), (8, 0), (9, 0), (10, 0)]);
     assert!(frechet_within(&p, &q, 3.0).unwrap());
-    assert!(!frechet_within(&p, &q, 3.0_f64.next_down()).unwrap());
+    assert!(!frechet_within(&p, &q, next_down(3.0_f64)).unwrap());
     assert_eq!(frechet_distance(&p, &q).unwrap(), 3.0);
     // Lines of different lengths have no all-diagonal coupling at all:
     // hold r's first vertex through p's fourth, then step to both ends.
     let r = line(&[(0, 0), (10, 0)]);
     assert!(frechet_within(&p, &r, 3.0).unwrap());
-    assert!(!frechet_within(&p, &r, 3.0_f64.next_down()).unwrap());
+    assert!(!frechet_within(&p, &r, next_down(3.0_f64)).unwrap());
     assert_eq!(frechet_distance(&p, &r).unwrap(), 3.0);
 }
 
@@ -267,7 +268,7 @@ fn a_reversed_line_is_far_and_hausdorff_zero() {
     let q = line(&[(3, 4), (3, 0), (0, 0)]);
     assert_eq!(frechet_distance(&p, &q).unwrap(), 5.0);
     assert!(frechet_within(&p, &q, 5.0).unwrap());
-    assert!(!frechet_within(&p, &q, 5.0_f64.next_down()).unwrap());
+    assert!(!frechet_within(&p, &q, next_down(5.0_f64)).unwrap());
     assert_eq!(hausdorff_distance(&p, &q).unwrap(), 0.0);
 }
 
@@ -279,7 +280,7 @@ fn the_value_is_zero_exactly_for_equal_lines() {
     // One vertex moved by one ulp: not zero, and positive.
     let q = fline(&[
         (1e9, 1e9),
-        ((1e9_f64 + 0.5).next_up(), 1e9),
+        (next_up(1e9_f64 + 0.5), 1e9),
         (1e9 + 0.5, 1e9 + 3.25),
     ]);
     assert!(frechet_distance(&p, &q).unwrap() > 0.0);
@@ -294,7 +295,7 @@ fn the_value_is_zero_exactly_for_equal_lines() {
 #[test]
 fn invalid_tolerances_are_refused() {
     let p = line(&[(0, 0), (1, 0)]);
-    for d in [-1.0, (-0.0_f64).next_down(), f64::NAN, f64::INFINITY] {
+    for d in [-1.0, next_down(-0.0_f64), f64::NAN, f64::INFINITY] {
         assert!(matches!(
             frechet_within(&p, &p, d),
             Err(GeometryError::InvalidTolerance { .. })

@@ -30,7 +30,7 @@
 //! exactly, and report every issue;
 //! [`ops::split_pinches`](crate::ops::split_pinches) repairs a ring that
 //! passes through one of its vertices twice. Operations never refuse on the
-//! grounds that their input might be invalid: a caller who chooses to
+//! grounds that their input might be invalid; a caller who chooses to
 //! operate on an unchecked value gets output that is correct for that value
 //! as a point set, or an output that is explicitly not vouched for.
 

@@ -21,6 +21,7 @@ mod common;
 
 use arithmetica::{Sign, orient2d};
 use common::{Rng, c, geometries, line, map, point};
+use elementa::f64::{fmax, fmin};
 use geometres::predicates::{
     contains, covered_by, covers, crosses, dimension, disjoint, equals, intersects, overlaps,
     relate, touches, within,
@@ -131,10 +132,10 @@ fn the_matrix_survives_exact_translation_and_scaling() {
 /// The exact answer for "is `p` on the closed segment `ab`".
 fn on_segment(p: Coord2d, a: Coord2d, b: Coord2d) -> bool {
     orient2d([a.x, a.y], [b.x, b.y], [p.x, p.y]).unwrap() == Sign::Zero
-        && a.x.min(b.x) <= p.x
-        && p.x <= a.x.max(b.x)
-        && a.y.min(b.y) <= p.y
-        && p.y <= a.y.max(b.y)
+        && fmin(a.x, b.x) <= p.x
+        && p.x <= fmax(a.x, b.x)
+        && fmin(a.y, b.y) <= p.y
+        && p.y <= fmax(a.y, b.y)
 }
 
 #[test]

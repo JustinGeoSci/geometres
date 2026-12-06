@@ -53,7 +53,7 @@
 //! each geometry lies on the linework of the other**, decided by the same
 //! exact predicates at `d = 0` (a point on a closed segment, or equal to a
 //! point). Otherwise it is an `f64` within `δ = c·u·M` of the true value,
-//! with `c = 64`, `u = 2⁻⁵³` and `M` the largest coordinate magnitude in
+//! with `c = 64`, `u = 2⁻⁵³`, and `M` the largest coordinate magnitude in
 //! either operand. This is the bound of [`distance`](super::distance()),
 //! whose module documentation derives it for one point-to-element distance.
 //!
@@ -104,9 +104,12 @@
 //!
 //! Neither function returns a coordinate.
 
+use crate::minmax::fmaximum;
+use alloc::vec::Vec;
 use core::ops::ControlFlow;
+use elementa::f64::next_up;
 
-use super::distance::{self as dist, Element};
+use super::distance::{self as dist, Element, Key};
 use crate::GeometryError;
 use crate::predicates::{Borrowed, Relatable, borrowed};
 use crate::types::Coord2d;
@@ -183,9 +186,12 @@ pub fn hausdorff_distance(a: &impl Relatable, b: &impl Relatable) -> Result<f64,
     if directed_within(&va, &eb, 0.0)? && directed_within(&vb, &ea, 0.0)? {
         return Ok(0.0);
     }
-    let m = dist::coordinate_magnitude(&ea).max(dist::coordinate_magnitude(&eb));
+    let m = fmaximum(
+        dist::coordinate_magnitude(&ea),
+        dist::coordinate_magnitude(&eb),
+    );
     let delta = dist::DIST_ERR_C * dist::U * m;
-    let h = directed(&va, &eb, delta)?.max(directed(&vb, &ea, delta)?);
+    let h = fmaximum(directed(&va, &eb, delta)?, directed(&vb, &ea, delta)?);
     // The guard of the module documentation: the zero test failed, so the
     // true value is positive and a computed 0.0 must not stand for it.
     Ok(dist::certified_positive(h))
@@ -233,7 +239,7 @@ fn collect_vertices(g: Borrowed<'_>, out: &mut Vec<Coord2d>) {
 }
 
 /// What a vertex is measured to: the linework of `g`, meaning its segments,
-/// ring segments and points, as `distance` enumerates them.
+/// ring segments, and points, as `distance` enumerates them.
 pub(super) fn targets(g: Borrowed<'_>) -> Vec<Element> {
     dist::elements(g)
 }
@@ -293,42 +299,54 @@ pub(super) fn directed(vs: &[Coord2d], es: &[Element], delta: f64) -> Result<f64
     }
 }
 
-/// `h(vs → es)` over every pair.
+/// `h(vs → es)` over every pair, on keys: the largest of the least keys,
+/// finished once. By the key ordering (`distance::keys`), that is the
+/// `fmaximum` over vertices of the `fminimum` over elements of the `f64`
+/// distances, bit for bit.
 pub(super) fn directed_brute(vs: &[Coord2d], es: &[Element]) -> f64 {
-    let mut worst = 0.0_f64;
+    let mut worst = Key::ZERO;
     for &v in vs {
-        let mut best = f64::INFINITY;
+        let mut best = Key::INF;
         for &e in es {
-            best = best.min(dist::pair_distance(Element::Point(v), e));
+            best = best.min(dist::pair_key(Element::Point(v), e));
         }
         worst = worst.max(best);
     }
-    worst
+    worst.finish()
 }
 
 /// `h(vs → es)` through the box index. Each vertex's minimum is seeded
 /// from the element nearest the previous vertex (consecutive vertices are
 /// usually close, so the first window is already small), then searched in
-/// the window grown by `(best + δ)` rounded upward.
+/// the window grown by `(r̄ + δ)` rounded upward, where `r̄` is a certified
+/// upper bound on the seed's distance ([`Key::root_at_least`]). A window
+/// at least as large as the value form's `(best + δ)` window holds every
+/// pair that window holds, so the minimum is unchanged; the bound only
+/// saves the square root per vertex.
+///
+/// The search compares keys. Where two pairs have different keys but equal
+/// distances, the remembered `nearest` element (the next vertex's seed) can
+/// differ from the value form's choice; the seed only sets where a search
+/// starts, never its result.
 pub(super) fn directed_indexed(
     vs: &[Coord2d],
     es: &[Element],
     delta: f64,
 ) -> Result<f64, GeometryError> {
     let index = dist::element_index(es)?;
-    let mut worst = 0.0_f64;
+    let mut worst = Key::ZERO;
     let mut seed = 0_usize;
     for &v in vs {
         let p = Element::Point(v);
-        let mut best = dist::pair_distance(p, es[seed]);
+        let mut best = dist::pair_key(p, es[seed]);
         let mut nearest = seed;
         // Upward, as in `distance`: the radius never understates
         // `best + δ`, so the pruning argument holds.
-        let r = (best + delta).next_up();
+        let r = next_up(best.root_at_least() + delta);
         if r.is_finite() {
             let window = dist::grow_outward((v, v), r);
             index.candidates(&window, |id| {
-                let x = dist::pair_distance(p, es[id as usize]);
+                let x = dist::pair_key(p, es[id as usize]);
                 if x < best {
                     best = x;
                     nearest = id as usize;
@@ -337,7 +355,7 @@ pub(super) fn directed_indexed(
         } else {
             // An infinite radius prunes nothing: scan.
             for (i, &e) in es.iter().enumerate() {
-                let x = dist::pair_distance(p, e);
+                let x = dist::pair_key(p, e);
                 if x < best {
                     best = x;
                     nearest = i;
@@ -347,5 +365,5 @@ pub(super) fn directed_indexed(
         seed = nearest;
         worst = worst.max(best);
     }
-    Ok(worst)
+    Ok(worst.finish())
 }

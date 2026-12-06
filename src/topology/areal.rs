@@ -52,8 +52,10 @@
 
 use crate::exact::kernel::on_segment;
 use crate::index::EdgeIndex;
+use crate::minmax::{fmax, fmin};
 use crate::topology::label::Location;
 use crate::types::{Coord2d, Envelope, LinearRing, MultiPolygon, Polygon, Polygonal};
+use alloc::vec::Vec;
 
 /// A closed box, as `(min, max)` corners, that an accessor filters by.
 pub(crate) type Window = (Coord2d, Coord2d);
@@ -66,8 +68,8 @@ pub(crate) fn point_window(p: Coord2d) -> Window {
 /// The window of the segment `p → q`.
 pub(crate) fn segment_window(p: Coord2d, q: Coord2d) -> Window {
     (
-        Coord2d::new(p.x.min(q.x), p.y.min(q.y)),
-        Coord2d::new(p.x.max(q.x), p.y.max(q.y)),
+        Coord2d::new(fmin(p.x, q.x), fmin(p.y, q.y)),
+        Coord2d::new(fmax(p.x, q.x), fmax(p.y, q.y)),
     )
 }
 
@@ -182,7 +184,9 @@ impl<'a> WindowedAreal<'a> {
             return None;
         }
         let strip_of = |a: Coord2d, b: Coord2d| {
-            a.x.max(b.x) >= window.0.x && a.y.min(b.y) <= window.1.y && a.y.max(b.y) >= window.0.y
+            fmax(a.x, b.x) >= window.0.x
+                && fmin(a.y, b.y) <= window.1.y
+                && fmax(a.y, b.y) >= window.0.y
         };
         let (mut near, mut strip) = (Vec::new(), Vec::new());
         // The envelope is over exteriors, as `Areal`'s.
@@ -336,7 +340,10 @@ impl AreaOperand for WindowedAreal<'_> {
 /// for which it is `false` has no point in `w`, so no exact test an
 /// analysis would run on it inside `w` can succeed.
 fn edge_meets(w: &Window, a: Coord2d, b: Coord2d) -> bool {
-    a.x.min(b.x) <= w.1.x && a.x.max(b.x) >= w.0.x && a.y.min(b.y) <= w.1.y && a.y.max(b.y) >= w.0.y
+    fmin(a.x, b.x) <= w.1.x
+        && fmax(a.x, b.x) >= w.0.x
+        && fmin(a.y, b.y) <= w.1.y
+        && fmax(a.y, b.y) >= w.0.y
 }
 
 /// One polygon, or the parts of a valid multipolygon.

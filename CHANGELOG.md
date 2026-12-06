@@ -4,22 +4,60 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-06
+
+### Added
+
+- Every floating-point function the crate calls comes from
+  [`elementa`](https://crates.io/crates/elementa) 0.1.5, a new dependency,
+  which is provides correctly rounded values and identical results across 
+  platforms.
+- A proven bound for `edge_length`, `length`, `perimeter`, and
+  `ring_perimeter`. Each edge length is within `(2u + u²)·L + 2⁻¹⁰⁷⁵` of the
+  edge's true length `L`, with `u = 2⁻⁵³`, and a sum adds the compensated
+  sum's documented bound.
+
+### Changed
+
+- `no_std` support. The crate builds with `core` and `alloc` alone; it is 
+  tested to build for `x86_64-unknown-none` and `thumbv7em-none-eabihf`. 
+  The `unstable-counters` feature, outside semver, still needs `std`.
+- `edge_length`, and with it `length`, `perimeter`, and `ring_perimeter`,
+  uses a correctly rounded `hypot`. A length can differ from 0.1.0's in its
+  last bits where the platform's `hypot` was not correctly rounded.
+- `simplify` and `simplify_preserve_topology` decide the tolerance exactly,
+  so every vertex they drop is within the tolerance of the chord that
+  replaced it. A vertex whose distance lies within rounding of the tolerance
+  can be kept or dropped differently from 0.1.0. Which vertex splits a chord
+  is still an `f64` selection rule, and every result is still vouched for
+  exactly or refused.
+- `distance`, `hausdorff_distance`, `frechet_distance`, and the prepared
+  `distance` select pairs by an exact integer key of the squared distance and
+  take one square root per improvement. Their results are unchanged, bit for
+  bit, and `frechet_distance` is twice as fast.
+- `LinearRing::envelope` reports the same signed zeros for every rotation and
+  direction of the vertex list. A ring with both zeros at an extreme reports
+  −0.0 below and +0.0 above; 0.1.0's result depended on where the list began.
+- `GeometryError::Unvouched` displays as "result failed the exact vouch"
+  instead of "rounded geometry failed the exact vouch". The variant and its
+  fields are unchanged.
+
 ## [0.1.0] - 2026-11-08
 
-First release.
+THe initial release.
 
 ### Added
 
 #### Geometry types
 
 - `Coord2d`, `CoordSeq`, `Point`, `LineString`, `LinearRing`, `Polygon`,
-  `MultiPoint`, `MultiLineString`, `MultiPolygon` and `GeometryCollection`,
+  `MultiPoint`, `MultiLineString`, `MultiPolygon`, and `GeometryCollection`,
   the `Geometry` enum over them (non-exhaustive), and the closed-interval
   `Envelope`. Every constructor validates. Coordinates are finite, a ring
   has at least three distinct vertices, an exterior runs counterclockwise
   and its holes clockwise, each hole lies inside its exterior, and the parts
   of a `MultiPolygon` meet at most at finitely many points.
-- Under the `3d` feature, `Coord3d`, `CoordSeq3d` and the 3D counterpart of
+- Under the `3d` feature, `Coord3d`, `CoordSeq3d`, and the 3D counterpart of
   each type. Their topology operates on the XY projection, and their winding
   is certified by the same routine as in 2D.
 - `Unvouched` and `MaybeVouched`, which carry a result that is not vouched
@@ -31,16 +69,16 @@ First release.
   geometries, collections included. `IntersectionMatrix::from_pattern` reads
   a nine-character pattern (`PatternError`).
 - `equals`, `disjoint`, `intersects`, `touches`, `crosses`, `within`,
-  `contains`, `overlaps`, `covers` and `covered_by`, as free functions and as
+  `contains`, `overlaps`, `covers`, and `covered_by`, as free functions and as
   methods on `IntersectionMatrix`.
 - `PreparedPolygonal`, a polygonal mask prepared once for repeated `relate`,
   `intersects`, `contains`, `covers`, `within`, `locate`, `locate_on_line`,
-  `dwithin` and `distance` queries. Every prepared answer is identical to
+  `dwithin`, and `distance` queries. Every prepared answer is identical to
   the unprepared one.
 
 #### Validity
 
-- `validate`, `validate_line` and `validate_multipolygon`, which return
+- `validate`, `validate_line`, and `validate_multipolygon`, which return
   every reason raw coordinates cannot form a valid geometry
   (`ValidityIssue`, `LocatedIssue`).
 - `validity_issues` and `is_valid` for the two checks construction leaves
@@ -58,12 +96,12 @@ First release.
 
 #### Operations
 
-- `is_simple`, `boundary`, `normalize`, `reverse` and `unique_points`.
-- `line_merge`, `line_merge_directed`, `line_sequence`, `shared_paths` and
+- `is_simple`, `boundary`, `normalize`, `reverse`, and `unique_points`.
+- `line_merge`, `line_merge_directed`, `line_sequence`, `shared_paths`, and
   `split_by_point`.
 - `convex_hull`; `concave_hull` (`ConcaveHullParameter`); `delaunay`
   (`Triangulation`), canonical under cocircular ties.
-- `simplify` (Douglas–Peucker), `simplify_vw` (Visvalingam–Whyatt) and
+- `simplify` (Douglas–Peucker), `simplify_vw` (Visvalingam–Whyatt), and
   `simplify_preserve_topology`, each vouched exactly or refused.
 - `split_pinches`, the split of a ring at its pinch points.
 - `coverage_validate` and `coverage_validate_with_gap` (`CoverageIssue`),
@@ -88,4 +126,5 @@ First release.
 - The `unstable-counters` feature exposes internal counters that are outside
   semver.
 
+[0.1.1]: https://github.com/JustinGeoSci/geometres/releases/tag/v0.1.1
 [0.1.0]: https://github.com/JustinGeoSci/geometres/releases/tag/v0.1.0

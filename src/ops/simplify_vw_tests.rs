@@ -26,6 +26,7 @@ use crate::types::{
     Coord2d, CoordSeq, Geometry, GeometryCollection, LineString, LinearRing, MultiLineString,
     MultiPoint, MultiPolygon, Point, Polygon, UnvouchedReason,
 };
+use elementa::f64::{fmax, next_down};
 
 // ===========================================================================
 // Fixtures
@@ -178,7 +179,7 @@ fn scan(
         }
         keep[i] = false;
         alive.remove(slot);
-        last = area.max(last);
+        last = fmax(area, last);
         removed.push((i, last));
     }
     Elimination { keep, removed }
@@ -289,8 +290,8 @@ fn endpoints_and_the_ring_floor_are_kept() {
     // A ring stops at three.
     let ring: Vec<Coord2d> = (0..12)
         .map(|k| {
-            let a = f64::from(k) * std::f64::consts::TAU / 12.0;
-            c(a.cos() * 10.0, a.sin() * 10.0)
+            let a = f64::from(k) * core::f64::consts::TAU / 12.0;
+            c(elementa::f64::cos(a) * 10.0, elementa::f64::sin(a) * 10.0)
         })
         .collect();
     let e = eliminate(&ring, ChainKind::Ring, 1e9, &mut |_, _, _| true);
@@ -323,7 +324,7 @@ fn threshold_zero_removes_exactly_the_zero_areas() {
 #[test]
 fn invalid_thresholds_are_refused() {
     let l = line(&[(0.0, 0.0), (1.0, 1.0), (2.0, 0.0)]);
-    for t in [-1.0, f64::NAN, f64::INFINITY, (-0.0_f64).next_down()] {
+    for t in [-1.0, f64::NAN, f64::INFINITY, next_down(-0.0_f64)] {
         assert!(matches!(
             simplify_vw(&l, t),
             Err(GeometryError::InvalidTolerance { .. })
@@ -433,7 +434,7 @@ fn comb(rng: &mut Rng, ox: f64, oy: f64, hole: bool) -> Polygon {
 
 /// The kept rings of `p`, with no constructor or vouch in between.
 fn raw_rings(p: &Polygon, t: f64) -> Vec<CoordSeq> {
-    std::iter::once(p.exterior())
+    core::iter::once(p.exterior())
         .chain(p.holes())
         .map(|r| {
             let pts = r.coords().as_slice();
@@ -672,7 +673,7 @@ fn external_polygons() -> Vec<Polygon> {
 #[test]
 #[ignore = "needs GEOMETRES_VW_POLYGONS to name polygon files"]
 fn the_vouch_matches_validate_on_external_polygons() {
-    use std::fmt::Write as _;
+    use core::fmt::Write as _;
     let polys = external_polygons();
     assert!(!polys.is_empty(), "GEOMETRES_VW_POLYGONS names no polygons");
     let mut out = format!("{} polygons\n", polys.len());
@@ -709,7 +710,7 @@ fn the_vouch_matches_validate_on_external_polygons() {
 #[test]
 #[ignore = "writes the elimination case file vw_cases.csv to the temporary directory"]
 fn write_vw_cases_csv() {
-    use std::fmt::Write as _;
+    use core::fmt::Write as _;
     let mut rng = Rng(0x7657_2026);
     let mut out = String::new();
     let emit = |rng: &mut Rng, pts: &[Coord2d], kind: ChainKind, out: &mut String| {

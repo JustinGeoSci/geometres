@@ -6,7 +6,12 @@
 //! Deterministic operation counters for performance tests. Compiled only
 //! under the `unstable-counters` feature. Without it this module does not
 //! exist, and every `count!` site in the crate expands to an empty block, so
-//! a normal build carries no counter, no thread-local and no branch.
+//! a normal build carries no counter, no thread-local, and no branch.
+//!
+//! # `std`
+//!
+//! The counters live in a `thread_local!`, which only `std` provides, so this
+//! feature needs `std`. Every build without it is `no_std`.
 //!
 //! # The mechanism
 //!
@@ -20,7 +25,7 @@
 //! operation in this crate spawns a thread, so an operation's whole count
 //! lands on the thread that called it, and two tests running in parallel on
 //! two threads cannot see each other's counts. A test that reads them resets,
-//! runs one operation and snapshots, on one thread; it needs no lock and no
+//! runs one operation, and snapshots, on one thread; it needs no lock and no
 //! `--test-threads=1`.
 //!
 //! `arithmetica`'s adaptive-ladder counters are a separate mechanism in that
@@ -54,7 +59,7 @@ macro_rules! define_counters {
             $(pub(crate) $name: Cell<u64>,)*
         }
 
-        thread_local! {
+        std::thread_local! {
             /// The calling thread's instance. `const`-initialized and without
             /// a destructor, so it is never in a destroyed state while its
             /// thread runs.

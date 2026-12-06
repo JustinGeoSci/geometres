@@ -3,6 +3,7 @@
 //! Multi-line-string geometry (`MultiLineString`).
 
 use crate::types::line_string::LineString;
+use alloc::{vec, vec::Vec};
 
 /// A collection of zero or more [`LineString`] values.
 ///

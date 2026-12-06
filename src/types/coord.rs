@@ -2,7 +2,9 @@
 
 //! `Coord2d` scalar primitive and `CoordSeq` coordinate buffer.
 
-use std::ops::Index;
+use crate::minmax::{fmax, fmin};
+use alloc::vec::Vec;
+use core::ops::Index;
 
 /// A 2-dimensional coordinate pair.
 ///
@@ -96,8 +98,14 @@ impl Index<usize> for CoordSeq {
 pub(crate) type Bbox = (f64, f64, f64, f64);
 
 /// The bounding box of a nonempty slice of finite coordinates, folded from
-/// the first with `f64::min` and `f64::max`: the fold the boxes were always
-/// computed with, so a kept box holds the same values a fresh pass would.
+/// the first with `elementa`'s `fmin` and `fmax`, so a kept box holds the
+/// same bits a fresh pass would.
+///
+/// `fmin` and `fmax` select under one total order on non-NaN values, with
+/// `-0.0` below `0.0`. `f64::min` and `f64::max` leave the choice between
+/// those two zeros unspecified, and in practice it changes with operand
+/// order and with whether the call is evaluated at compile time. So the box
+/// of a set of coordinates is a function of the set alone, bit for bit.
 ///
 /// For an empty slice (unreachable from a constructed geometry) the result
 /// is the inverted box `(+∞, +∞, −∞, −∞)`, which meets nothing.
@@ -113,23 +121,33 @@ pub(crate) fn bbox_of(cs: &[Coord2d]) -> Bbox {
     cs[1..]
         .iter()
         .fold((first.x, first.y, first.x, first.y), |e, c| {
-            (e.0.min(c.x), e.1.min(c.y), e.2.max(c.x), e.3.max(c.y))
+            (
+                fmin(e.0, c.x),
+                fmin(e.1, c.y),
+                fmax(e.2, c.x),
+                fmax(e.3, c.y),
+            )
         })
 }
 
 /// The smallest box holding every box, by the same comparisons; `None`
 /// for none.
 ///
-/// Folding cached boxes gives the bounds a fold over all the coordinates
-/// gives, as values: `min` and `max` are associative and commutative on
-/// finite values, up to which of two equal operands is returned. The one
-/// pair of equal values with different bits is `0.0` and `-0.0`, so a bound
-/// may differ from the coordinate fold's only in the sign of a zero. Every
-/// caller only compares the bounds, and the two zeros compare equal.
+/// Folding cached boxes gives exactly the bounds a fold over all the
+/// coordinates gives, bit for bit. `fmin` and `fmax` select under a total
+/// order on non-NaN values (`-0.0` below `0.0`), so they are associative and
+/// commutative on the bits, not only on the values, and the result does not
+/// depend on how the coordinates were grouped into boxes or in which order
+/// the boxes come.
 pub(crate) fn bbox_fold(boxes: impl IntoIterator<Item = Bbox>) -> Option<Bbox> {
-    boxes
-        .into_iter()
-        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+    boxes.into_iter().reduce(|a, b| {
+        (
+            fmin(a.0, b.0),
+            fmin(a.1, b.1),
+            fmax(a.2, b.2),
+            fmax(a.3, b.3),
+        )
+    })
 }
 
 /// Validates a `CoordSeq` for non-finite values and consecutive duplicate vertices.
@@ -233,5 +251,25 @@ mod tests {
         for (i, c) in collected.into_iter().enumerate() {
             assert_eq!(*c, coords[i]);
         }
+    }
+
+    /// The box of a set of coordinates is one set of bits however the
+    /// coordinates are grouped into boxes and in whatever order the boxes are
+    /// folded, signed zeros included. A selection that settles the `-0.0`
+    /// against `0.0` tie by operand position (which `f64::min` is allowed to
+    /// do, and does in some code generation) fails one of the two orders. The
+    /// inputs go through `black_box` so the selections run at runtime.
+    #[test]
+    fn bbox_fold_is_bit_identical_to_the_coordinate_fold() {
+        use core::hint::black_box;
+        let bits = |b: Bbox| [b.0.to_bits(), b.1.to_bits(), b.2.to_bits(), b.3.to_bits()];
+        let pos = black_box(Coord2d::new(0.0, 0.0));
+        let neg = black_box(Coord2d::new(-0.0, -0.0));
+        let all = bbox_of(&[pos, neg]);
+        assert_eq!(bits(all), bits((-0.0, -0.0, 0.0, 0.0)));
+        assert_eq!(bits(bbox_of(&[neg, pos])), bits(all));
+        let (bp, bn) = (black_box(bbox_of(&[pos])), black_box(bbox_of(&[neg])));
+        assert_eq!(bbox_fold([bp, bn]).map(bits), Some(bits(all)));
+        assert_eq!(bbox_fold([bn, bp]).map(bits), Some(bits(all)));
     }
 }

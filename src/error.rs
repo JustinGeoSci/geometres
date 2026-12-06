@@ -2,6 +2,8 @@
 
 //! Geometry construction and validation errors.
 
+use alloc::vec::Vec;
+
 /// An error produced by a geometry constructor or validator.
 ///
 /// All variants carry enough context to identify the specific coordinate
@@ -334,4 +336,4 @@ impl core::fmt::Display for GeometryError {
     }
 }
 
-impl std::error::Error for GeometryError {}
+impl core::error::Error for GeometryError {}

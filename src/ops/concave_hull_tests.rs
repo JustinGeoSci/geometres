@@ -11,9 +11,10 @@
     clippy::cast_possible_truncation
 )]
 
+use elementa::f64::{fma, fmax, fmin, sqrt};
 use std::collections::{HashMap, HashSet};
 
-use super::concave_hull::{ConcaveHullParameter, concave_hull};
+use super::concave_hull::{ConcaveHullParameter, concave_hull, sq_len};
 use super::delaunay::{Triangulation, delaunay};
 use crate::codec::encode;
 use crate::exact::locate;
@@ -261,9 +262,9 @@ fn the_ratio_equals_the_length_it_maps_to() {
         for l in t.edges().line_strings() {
             let s = l.coords().as_slice();
             let (dx, dy) = (s[1].x - s[0].x, s[1].y - s[0].y);
-            let len = dx.mul_add(dx, dy * dy).sqrt();
-            min = min.min(len);
-            max = max.max(len);
+            let len = sqrt(fma(dx, dx, dy * dy));
+            min = fmin(min, len);
+            max = fmax(max, len);
         }
         for r in [0.1, 0.35, 0.6, 0.9] {
             let target = r * (max - min) + min;
@@ -384,4 +385,60 @@ fn a_concave_set_erodes_tighter_than_the_convex_hull() {
     let (ca, cb) = (crate::ops::area(a), crate::ops::area(b));
     assert!(ca < 0.8 * cb, "no concavity: {ca} vs {cb}");
     assert!(!relate(&concave, &convex).unwrap().equals());
+}
+
+/// `sq_len` through `elementa`'s `fma` returns the bits `f64::mul_add` gave:
+/// both round `dx·dx + fl(dy·dy)` once, correctly. Checked on differences
+/// between parcel-scale coordinates, on differences between extreme values
+/// (overflow to infinity, subnormals, both zeros), and on random bit
+/// patterns. A coordinate difference is never NaN, so a NaN payload, the one
+/// place the two could differ, never arises.
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "mul_add is the reference being matched"
+)]
+fn sq_len_is_bit_identical_to_mul_add() {
+    let mut pts = vec![
+        Coord2d::new(0.0, 0.0),
+        Coord2d::new(-0.0, 0.0),
+        Coord2d::new(f64::MAX, f64::MAX),
+        Coord2d::new(-f64::MAX, f64::MAX),
+        Coord2d::new(f64::MIN_POSITIVE, f64::from_bits(1)),
+        Coord2d::new(1e-300, -1e-300),
+        Coord2d::new(1e300, 3.0),
+    ];
+    let mut s = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s
+    };
+    for _ in 0..400 {
+        let u = |v: u64| (v >> 11) as f64 / (1u64 << 53) as f64;
+        pts.push(Coord2d::new(
+            450_000.0 + 2_000.0 * u(next()),
+            3_900_000.0 + 2_000.0 * u(next()),
+        ));
+    }
+    for _ in 0..100 {
+        let (x, y) = (f64::from_bits(next()), f64::from_bits(next()));
+        if x.is_finite() && y.is_finite() {
+            pts.push(Coord2d::new(x, y));
+        }
+    }
+    let n = u32::try_from(pts.len()).unwrap();
+    for a in 0..n {
+        for b in 0..n {
+            let (p, q) = (pts[a as usize], pts[b as usize]);
+            let (dx, dy) = (q.x - p.x, q.y - p.y);
+            let want = dx.mul_add(dx, dy * dy);
+            assert_eq!(
+                sq_len(&pts, a, b).to_bits(),
+                want.to_bits(),
+                "{p:?} to {q:?}"
+            );
+        }
+    }
 }

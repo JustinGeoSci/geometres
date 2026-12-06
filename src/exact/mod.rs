@@ -10,7 +10,7 @@
 //! tolerance is involved, and **no coordinate is constructed**. A crossing is
 //! named by the two edges that make it ([`EventAt::Crossing`]), never
 //! computed. These are the same primitives `Polygon::new`,
-//! `MultiPolygon::new`, `LinearRing::is_simple` and the DE-9IM matrix use, so
+//! `MultiPolygon::new`, `LinearRing::is_simple`, and the DE-9IM matrix use, so
 //! a caller that vouches its own output with them applies exactly the checks
 //! the types apply.
 //!
@@ -33,11 +33,11 @@
 //!
 //! # Where the items live
 //!
-//! [`rings`], [`Areal`], [`EventAt`] and [`SegmentEvent`] are defined in the
+//! [`rings`], [`Areal`], [`EventAt`], and [`SegmentEvent`] are defined in the
 //! topology layer and re-exported here, which keeps their bodies beside the
 //! DE-9IM code that uses them.
-//! `ring_is_degenerate` is not here: it is the constructor's area-threshold
-//! guard, not an exact predicate, and it is public as
+//! `ring_is_degenerate` is not here, because it is the constructor's
+//! area-threshold guard, not an exact predicate; it is public as
 //! [`types::ring_is_degenerate`](crate::types::ring_is_degenerate).
 
 pub(crate) mod kernel;
@@ -47,6 +47,7 @@ use crate::topology::areal::AreaOperand;
 use crate::topology::label::Location;
 use crate::topology::line_analysis;
 use crate::types::{Coord2d, LinearRing, Polygon};
+use alloc::vec::Vec;
 
 pub use crate::topology::areal::Areal;
 pub use crate::topology::line_analysis::{EventAt, SegmentEvent, rings};
@@ -123,7 +124,7 @@ pub fn locate(p: Coord2d, polygon: &Polygon) -> Result<Location, GeometryError> 
 }
 
 /// The exact location of `p` relative to an areal operand: interior,
-/// boundary or exterior.
+/// boundary, or exterior.
 ///
 /// A point on the boundary of any part is on the boundary, including a point
 /// where parts touch: the boundary is topological.

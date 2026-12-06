@@ -711,13 +711,104 @@ fn reverse_and_unique_points() {
     }
 }
 
+/// Keys with many repeats: `n` keys drawn from `values` distinct ones.
+fn repeated_keys(r: &mut Rng, n: usize, values: u64) -> Vec<(u64, u64)> {
+    (0..n).map(|_| (r.next() % values, r.next() % 2)).collect()
+}
+
+/// `number_by_first_occurrence` against a map filled in input order, which
+/// is what every caller replaced: same numbers, same first positions.
+#[test]
+fn numbering_matches_a_map_filled_in_order() {
+    let mut r = Rng(0x4E_554D);
+    for case in 0..CASES {
+        let keys = repeated_keys(&mut r, case % 64, 1 + (case as u64 % 9));
+        let mut map: alloc::collections::BTreeMap<(u64, u64), usize> =
+            alloc::collections::BTreeMap::new();
+        let mut first = Vec::new();
+        let id: Vec<usize> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                *map.entry(*k).or_insert_with(|| {
+                    first.push(i);
+                    first.len() - 1
+                })
+            })
+            .collect();
+        let want = (id, first);
+        assert_eq!(
+            super::basic::number_by_first_occurrence(&keys),
+            want,
+            "case {case}: {keys:?}"
+        );
+        assert_eq!(
+            super::basic::number_by_sort(&keys),
+            want,
+            "sort, case {case}: {keys:?}"
+        );
+        assert_eq!(
+            super::basic::number_with_limit(&keys, 0),
+            want,
+            "limit 0, case {case}: {keys:?}"
+        );
+    }
+}
+
+/// The table gives the work to the sort when searches run long, and the
+/// answer is the same: on 4,000 keys a limit of 0 must fall back (a table
+/// that size has collisions), and the numbering still matches the sort's.
+#[test]
+fn the_table_falls_back_to_the_sort() {
+    let mut r = Rng(0x46_414C);
+    let keys = repeated_keys(&mut r, 4_000, 1_500);
+    let want = super::basic::number_by_sort(&keys);
+    assert!(
+        super::basic::number_by_table(&keys, 0).is_none(),
+        "the table should give up"
+    );
+    assert_eq!(super::basic::number_by_table(&keys, 64), Some(want.clone()));
+    assert_eq!(super::basic::number_with_limit(&keys, 0), want);
+    assert_eq!(super::basic::number_by_first_occurrence(&keys), want);
+}
+
+/// `pair_in_order` against a map walked in input order, taking a key out
+/// if it is there and putting it in if not: same pairs, and a leftover
+/// exactly when the map ends non-empty.
+#[test]
+fn pairing_matches_a_map_walked_in_order() {
+    let mut r = Rng(0x50_4149);
+    for case in 0..CASES {
+        let keys = repeated_keys(&mut r, case % 64, 1 + (case as u64 % 9));
+        let mut open: alloc::collections::BTreeMap<(u64, u64), usize> =
+            alloc::collections::BTreeMap::new();
+        let mut want = Vec::new();
+        for (i, k) in keys.iter().enumerate() {
+            match open.remove(k) {
+                Some(j) => want.push((j, i)),
+                None => {
+                    open.insert(*k, i);
+                }
+            }
+        }
+        let (mut got, unpaired) = super::basic::pair_in_order(&keys);
+        got.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(
+            (got, unpaired),
+            (want, !open.is_empty()),
+            "case {case}: {keys:?}"
+        );
+    }
+}
+
 // ===========================================================================
 // line_merge
 // ===========================================================================
 
 /// An undirected segment, its ends in lexicographic order.
 fn useg(a: Coord2d, b: Coord2d) -> ((u64, u64), (u64, u64)) {
-    let (p, q) = if lex(a, b) == std::cmp::Ordering::Greater {
+    let (p, q) = if lex(a, b) == core::cmp::Ordering::Greater {
         (b, a)
     } else {
         (a, b)
@@ -956,7 +1047,7 @@ fn line_sequence_hand_cases() {
             line(&[(2., 0.), (3., 0.)]),
         ])
     );
-    // A star of three lines has three odd nodes plus the centre... four odd
+    // A star of three lines has three odd nodes plus the center... four odd
     // nodes: not sequenceable.
     let star = MultiLineString::new(vec![
         line(&[(0., 0.), (1., 1.)]),
@@ -1221,13 +1312,13 @@ fn split_by_point_hand_cases() {
 /// The order helper the operations share orders exactly, `-0.0` with `0.0`.
 #[test]
 fn the_lexicographic_order_is_exact() {
-    assert_eq!(lex(c(-0.0, 1.), c(0.0, 1.)), std::cmp::Ordering::Equal);
+    assert_eq!(lex(c(-0.0, 1.), c(0.0, 1.)), core::cmp::Ordering::Equal);
     assert_eq!(
         lex(c(1., 1.), c(1., 1. + f64::EPSILON)),
-        std::cmp::Ordering::Less
+        core::cmp::Ordering::Less
     );
     assert_eq!(
         lex_seq(&[c(0., 0.)], &[c(0., 0.), c(1., 1.)]),
-        std::cmp::Ordering::Less
+        core::cmp::Ordering::Less
     );
 }

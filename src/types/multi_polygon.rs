@@ -5,6 +5,7 @@
 use crate::error::GeometryError;
 use crate::exact::kernel::{RingPlacement, place_ring};
 use crate::types::polygon::Polygon;
+use alloc::{vec, vec::Vec};
 
 /// A collection of zero or more `Polygon` values whose parts meet at most at
 /// finitely many points.

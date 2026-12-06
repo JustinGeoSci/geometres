@@ -12,6 +12,7 @@
 //! two hull vertices is not a hull vertex. Every hull vertex is
 //! an input vertex, bit for bit; nothing is constructed.
 
+use alloc::{vec, vec::Vec};
 use core::cmp::Ordering;
 
 use arithmetica::Sign;

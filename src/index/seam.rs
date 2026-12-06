@@ -5,8 +5,8 @@
 //! Everything the index module needs from `situs` passes through here:
 //! the conversion of an [`Envelope`] to a `situs::Rect` and back, the box of
 //! an edge, and a thin wrapper around `situs::Index` keyed by `Envelope`.
-//! `situs` types appear in no public signature of this crate (ADR-31); the
-//! public module is typed in `Envelope`, the geometry types and `usize`. A
+//! `situs` types appear in no public signature of this crate (D31); the
+//! public module is typed in `Envelope`, the geometry types, and `usize`. A
 //! search of the crate for `situs::` finds it in this file only.
 //!
 //! # Why the conversions cannot fail
@@ -26,6 +26,7 @@
 //! The conversions copy stored values; no arithmetic.
 
 use crate::types::{Coord2d, Envelope};
+use alloc::vec::Vec;
 
 /// The `situs::Rect` of an envelope. Cannot fail: see the module doc.
 ///

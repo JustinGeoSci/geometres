@@ -47,6 +47,7 @@ use crate::GeometryError;
 use crate::types::{
     Coord2d, Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
 };
+use alloc::{vec, vec::Vec};
 
 /// The Dimensionally Extended 9-Intersection Model matrix.
 ///
@@ -58,7 +59,7 @@ use crate::types::{
 ///
 /// # OGC string notation
 ///
-/// The [`Display`](std::fmt::Display) implementation renders the matrix as a
+/// The [`Display`](core::fmt::Display) implementation renders the matrix as a
 /// 9-character string in the order:
 ///
 /// `II IB IE BI BB BE EI EB EE`
@@ -131,7 +132,7 @@ impl IntersectionMatrix {
     /// number of its components. Areal geometry uses the topological
     /// boundary, as OGC does: every part's rings, including a point
     /// where parts touch.
-    /// Empty `MultiPoint`, `MultiLineString` and `MultiPolygon` values are
+    /// Empty `MultiPoint`, `MultiLineString`, and `MultiPolygon` values are
     /// the empty point set.
     ///
     /// A `MultiPolygon`'s parts are valid by construction (`MultiPolygon::new`
@@ -425,12 +426,12 @@ impl<'a> Operand<'a> {
     }
 }
 
-impl std::fmt::Display for IntersectionMatrix {
+impl core::fmt::Display for IntersectionMatrix {
     /// Renders the matrix as a 9-character OGC string.
     ///
     /// Characters: `F` = Empty, `0` = Point, `1` = Line, `2` = Area.
     /// Order: `II IB IE BI BB BE EI EB EE`.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         for dim in self.cells() {
             let ch = match dim {
                 Dimension::Empty => 'F',
@@ -451,8 +452,8 @@ pub struct PatternError {
     pub message: &'static str,
 }
 
-impl std::fmt::Display for PatternError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for PatternError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "DE-9IM pattern parse error: {}", self.message)
     }
 }

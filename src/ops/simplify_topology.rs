@@ -19,10 +19,10 @@
 //! 1. **Every output vertex is an input vertex,** unchanged, bit for bit.
 //!    Nothing is constructed: vertices are only removed.
 //! 2. **Every removed vertex lies within `tolerance` of the chord that
-//!    replaced it,** as evaluated in `f64`. Which vertices to *try* removing
-//!    is a selection rule, the same `f64` distance test as
-//!    [`Polygon::simplify`]. It cannot make a result wrong, only different,
-//!    because every removal is then decided exactly.
+//!    replaced it,** decided exactly, as in [`Polygon::simplify`]. Which
+//!    vertex splits a chord is a selection rule, the same `f64` choice as
+//!    there. It cannot make a result wrong, only different, because every
+//!    removal is then decided exactly.
 //! 3. **No two elements gain or lose a contact.** The elements are the
 //!    rings of every polygon, the lines, and the points, all treated as
 //!    point sets. Elements that were disjoint stay disjoint; where two
@@ -176,13 +176,15 @@
 use crate::GeometryError;
 use crate::exact::kernel::{edge_crosses_ray, on_segment, orient, segments_properly_cross};
 use crate::index::SegmentIndex;
-use crate::ops::simplify::{check_tolerance, segment_distance};
+use crate::minmax::{fmax, fmin};
+use crate::ops::simplify::{Chord, check_tolerance, chord};
 use crate::ops::validate::validity_issues;
 use crate::predicates::Relatable;
 use crate::types::{
     Coord2d, CoordSeq, Geometry, GeometryCollection, LineString, LinearRing, MaybeVouched,
     MultiLineString, MultiPolygon, Polygon, Unvouched, UnvouchedReason,
 };
+use alloc::{vec, vec::Vec};
 use arithmetica::Sign;
 
 #[cfg(test)]
@@ -209,7 +211,7 @@ impl TopologySimplifiable for GeometryCollection {}
 /// Douglas–Peucker simplification that preserves topology, vouched: every
 /// vertex removed is removed only where doing so changes no topological
 /// relationship, decided exactly. See the [module documentation](self) for
-/// the promise, the algorithm and the proof.
+/// the promise, the algorithm, and the proof.
 ///
 /// The result has the same type as `g`, and every one of its vertices is a
 /// vertex of `g`.
@@ -289,6 +291,8 @@ fn simplify_raw<G: TopologySimplifiable>(g: &G, tolerance: f64) -> Result<G, Geo
 // ===========================================================================
 
 pub(super) mod sealed {
+    use alloc::vec::Vec;
+
     use super::{
         Coord2d, CoordSeq, Geometry, GeometryCollection, GeometryError, LineString, LinearRing,
         MultiLineString, MultiPolygon, Polygon,
@@ -351,7 +355,7 @@ pub(super) mod sealed {
     /// The kept vertices of each chain, consumed in the order they were
     /// flattened.
     pub struct Kept {
-        chains: std::vec::IntoIter<Vec<Coord2d>>,
+        chains: alloc::vec::IntoIter<Vec<Coord2d>>,
     }
 
     impl Kept {
@@ -545,10 +549,10 @@ impl Run {
 /// The closed boxes of two segments meet. Exact: comparisons of stored
 /// coordinates; it only skips pairs that cannot touch.
 fn boxes_meet((a, b): (Coord2d, Coord2d), (c, d): (Coord2d, Coord2d)) -> bool {
-    a.x.min(b.x) <= c.x.max(d.x)
-        && c.x.min(d.x) <= a.x.max(b.x)
-        && a.y.min(b.y) <= c.y.max(d.y)
-        && c.y.min(d.y) <= a.y.max(b.y)
+    fmin(a.x, b.x) <= fmax(c.x, d.x)
+        && fmin(c.x, d.x) <= fmax(a.x, b.x)
+        && fmin(a.y, b.y) <= fmax(c.y, d.y)
+        && fmin(c.y, d.y) <= fmax(a.y, b.y)
 }
 
 /// Segments `ab` and `pq` are collinear and overlap along a stretch of
@@ -561,9 +565,9 @@ fn collinear_overlap(a: Coord2d, b: Coord2d, p: Coord2d, q: Coord2d) -> bool {
         return false;
     }
     let along = |c: Coord2d| if p.x == q.x { c.y } else { c.x };
-    let (s0, s1) = (along(a).min(along(b)), along(a).max(along(b)));
-    let (t0, t1) = (along(p).min(along(q)), along(p).max(along(q)));
-    s0.max(t0) < s1.min(t1)
+    let (s0, s1) = (fmin(along(a), along(b)), fmax(along(a), along(b)));
+    let (t0, t1) = (fmin(along(p), along(q)), fmax(along(p), along(q)));
+    fmax(s0, t0) < fmin(s1, t1)
 }
 
 /// The segment `ab` meets the segment `pq` at a point that is not allowed,
@@ -781,10 +785,10 @@ impl<'a> Simplifier<'a> {
         }
     }
 
-    /// The farthest interior vertex from the chord `ab` (the first one
-    /// attaining the maximum, or the first whose distance could not be
-    /// computed, which is kept conservatively), and whether every interior
-    /// vertex is within tolerance. The `f64` selection rule.
+    /// Where the chord `ab` splits, and whether every interior vertex is
+    /// within tolerance of it: [`chord`], so the tolerance is decided
+    /// exactly and only the choice of split vertex is an `f64` selection
+    /// rule.
     fn farthest(
         &self,
         ch: sealed::Chain,
@@ -793,19 +797,12 @@ impl<'a> Simplifier<'a> {
         a: Coord2d,
         b: Coord2d,
     ) -> (usize, bool) {
-        let mut best: Option<(usize, f64)> = None;
-        for k in lo + 1..hi {
-            match segment_distance(self.verts[Self::gid(ch, k)], a, b) {
-                None => return (k, false),
-                Some(d) => {
-                    if best.is_none_or(|(_, bd)| d > bd) {
-                        best = Some((k, d));
-                    }
-                }
-            }
+        match chord(lo, hi, a, b, self.tolerance, |k| {
+            self.verts[Self::gid(ch, k)]
+        }) {
+            Chord::Split(k) => (k, false),
+            Chord::Within(k) => (k, true),
         }
-        // `hi >= lo + 2`, so the loop ran and `best` is set.
-        best.map_or((lo + 1, false), |(k, d)| (k, d <= self.tolerance))
     }
 
     fn make_run(&self, ch: sealed::Chain, lo: usize, hi: usize) -> Run {
@@ -814,8 +811,8 @@ impl<'a> Simplifier<'a> {
         let mut lo_c = pts[0];
         let mut hi_c = pts[0];
         for p in &pts {
-            lo_c = Coord2d::new(lo_c.x.min(p.x), lo_c.y.min(p.y));
-            hi_c = Coord2d::new(hi_c.x.max(p.x), hi_c.y.max(p.y));
+            lo_c = Coord2d::new(fmin(lo_c.x, p.x), fmin(lo_c.y, p.y));
+            hi_c = Coord2d::new(fmax(hi_c.x, p.x), fmax(hi_c.y, p.y));
         }
         Run {
             ids,

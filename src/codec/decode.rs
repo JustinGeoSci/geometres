@@ -6,9 +6,9 @@
 //!
 //! **Every geometry is rebuilt through its public constructor.** Nothing here
 //! assembles a type from fields. `Point::new`, `LineString::new`,
-//! `LinearRing::new` and `Polygon::new` each validate, and their errors are
+//! `LinearRing::new`, and `Polygon::new` each validate, and their errors are
 //! propagated as [`CodecError::Geometry`]. A byte stream describing a NaN
-//! coordinate, a two-vertex ring or a clockwise exterior therefore yields an
+//! coordinate, a two-vertex ring, or a clockwise exterior therefore yields an
 //! error and not a geometry. `Point`'s field is private for the same reason:
 //! no path, this decoder included, can bypass the constructor.
 //!
@@ -28,6 +28,7 @@ use crate::types::{
     Coord2d, CoordSeq, Envelope, Geometry, GeometryCollection, LineString, LinearRing,
     MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
 };
+use alloc::{vec, vec::Vec};
 
 #[cfg(feature = "3d")]
 use crate::types3d::{
@@ -149,7 +150,7 @@ impl Decode for LineString {
 impl Decode for LinearRing {
     /// The sequence read is the ring's distinct vertices; no closing vertex is
     /// expected, and one is refused. `LinearRing::from_distinct` enforces the
-    /// minimum length, finiteness and the no-consecutive-duplicates rule,
+    /// minimum length, finiteness, and the no-consecutive-duplicates rule,
     /// including the wrap-around pair, without `LinearRing::new`'s stripping
     /// of a closing vertex: a stream that repeats the first vertex at the end
     /// is not what the encoder writes, and accepting it would give the ring

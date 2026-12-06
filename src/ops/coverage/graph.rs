@@ -5,6 +5,7 @@
 //! split of a boundary walk into simple loops, and hole assignment by exact
 //! placement. Every coordinate here is an input coordinate.
 
+use alloc::{vec, vec::Vec};
 use core::cmp::Ordering;
 
 use crate::exact::{RingPlacement, place_ring};

@@ -7,15 +7,15 @@
 //! - [`de9im`] holds [`IntersectionMatrix`](de9im::IntersectionMatrix), the
 //!   primary public output of this layer. It is computed by exact ring-edge
 //!   and sub-interval classification in the three `*_analysis` modules,
-//!   rather than by a sweep, a DCEL or a flood fill. That pipeline was
-//!   correct only when boundaries did not meet.
+//!   rather than by a sweep, a DCEL, or a flood fill.
 //! - [`label`] holds [`Location`](label::Location) and
 //!   [`Dimension`](label::Dimension).
 //!
-//! Nothing in this module constructs an intersection coordinate: every cell of
-//! the matrix is decided by `orient2d` on stored coordinates and comparisons
-//! of stored coordinates, and, for a collection operand (the `collection` module),
-//! including exact rational comparisons of named crossings, which construct nothing.
+//! Nothing in this module constructs an intersection coordinate. Every cell
+//! of the matrix is decided by `orient2d` on stored coordinates and by
+//! comparisons of stored coordinates; a collection operand (the `collection`
+//! module) adds exact rational comparisons of named crossings, which
+//! construct nothing.
 
 pub(crate) mod areal;
 pub(crate) mod collection;

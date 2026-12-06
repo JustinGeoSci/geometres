@@ -200,7 +200,7 @@ fn constructors_validate_and_validity_issues_agree_on_generated_polygons() {
             2 + rng.below(30) as usize,
         );
         let p = jagged(&mut rng, x, y, n, 20);
-        let rings: Vec<CoordSeq> = std::iter::once(p.exterior())
+        let rings: Vec<CoordSeq> = core::iter::once(p.exterior())
             .chain(p.holes())
             .map(|r| r.coords().clone())
             .collect();
@@ -212,7 +212,7 @@ fn constructors_validate_and_validity_issues_agree_on_generated_polygons() {
         rev.reverse();
         let rev = CoordSeq::new(rev);
         assert!(
-            validate(std::slice::from_ref(&rev))
+            validate(core::slice::from_ref(&rev))
                 .contains(&ValidityIssue::RingOrientation { ring: 0 })
         );
         assert!(Polygon::new_simple(geometres::types::LinearRing::new(rev).unwrap()).is_err());

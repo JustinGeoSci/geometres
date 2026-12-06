@@ -18,7 +18,8 @@
     clippy::too_many_lines
 )]
 
-use std::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet};
+use elementa::f64::{fmax, round};
 
 use super::coverage_simplify::{EdgeGraph, vouch};
 use super::{CoverageIssue, coverage_simplify, coverage_simplify_inner, coverage_validate};
@@ -63,13 +64,13 @@ type P = (i64, i64);
 fn chain(rng: &mut Rng, a: P, b: P, k: usize, p: i64) -> Vec<P> {
     let mut v = vec![a];
     let (dx, dy) = ((b.0 - a.0) as f64, (b.1 - a.1) as f64);
-    let len = dx.hypot(dy).max(1.0);
+    let len = fmax(elementa::f64::hypot(dx, dy), 1.0);
     for q in 1..=k {
         let t = q as f64 / (k + 1) as f64;
         let off = rng.int(-p, p) as f64;
         let x = a.0 as f64 + t * dx - off * dy / len;
         let y = a.1 as f64 + t * dy + off * dx / len;
-        v.push((x.round() as i64, y.round() as i64));
+        v.push((round(x) as i64, round(y) as i64));
     }
     v.push(b);
     v
@@ -197,7 +198,7 @@ fn k(p: Coord2d) -> K {
 }
 
 fn rings(p: &Polygon) -> Vec<Vec<Coord2d>> {
-    std::iter::once(p.exterior())
+    core::iter::once(p.exterior())
         .chain(p.holes())
         .map(|r| r.coords().as_slice().to_vec())
         .collect()
@@ -515,7 +516,7 @@ fn invalid_input_and_thresholds_are_refused() {
     ));
     for t in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            coverage_simplify(std::slice::from_ref(&a), t),
+            coverage_simplify(core::slice::from_ref(&a), t),
             Err(GeometryError::InvalidTolerance { .. })
         ));
     }

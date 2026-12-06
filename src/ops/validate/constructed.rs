@@ -5,6 +5,7 @@
 use crate::exact::kernel::self_contacts;
 use crate::predicates::{Borrowed, Relatable, borrowed};
 use crate::types::{Geometry, GeometryCollection, LinearRing, MultiPolygon, Polygon};
+use alloc::{vec, vec::Vec};
 
 use super::{ValidityIssue, disconnected_interior};
 

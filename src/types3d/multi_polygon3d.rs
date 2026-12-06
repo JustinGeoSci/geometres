@@ -8,6 +8,7 @@
 use crate::error::GeometryError;
 use crate::types::{Polygon, first_overlapping_parts};
 use crate::types3d::Polygon3d;
+use alloc::{vec, vec::Vec};
 
 /// A collection of zero or more `Polygon3d` values whose XY projections meet
 /// at most at finitely many points.

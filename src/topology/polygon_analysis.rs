@@ -86,6 +86,7 @@ use crate::topology::de9im::IntersectionMatrix;
 use crate::topology::label::{Dimension, Location};
 use crate::topology::line_analysis::{PieceSummary, summarize_segment};
 use crate::types::Coord2d;
+use alloc::vec::Vec;
 
 /// Classification of every ring edge of `a` against `b`.
 ///

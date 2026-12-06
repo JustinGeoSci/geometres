@@ -2,7 +2,8 @@
 
 //! `Coord3d` scalar primitive and `CoordSeq3d` coordinate buffer.
 
-use std::ops::Index;
+use alloc::vec::Vec;
+use core::ops::Index;
 
 /// A 3-dimensional coordinate triple.
 ///

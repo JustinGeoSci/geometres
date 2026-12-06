@@ -16,8 +16,9 @@
     clippy::too_many_lines
 )]
 
+use alloc::collections::BTreeSet;
 use core::cmp::Ordering;
-use std::collections::BTreeSet;
+use elementa::f64::{fabs, fmax, fmin, ldexp, next_down, next_up, round};
 
 use super::graph::{coord_exact_cmp, edge_key};
 use super::validate::{Edge, collinear_overlap, edges_of, gap_window, touch};
@@ -219,7 +220,7 @@ fn write_angular_cases_csv() {
         ((rng.next() >> 11) as f64 / (1_u64 << 53) as f64 - 0.5) * scale
     };
     for _ in 0..5_000 {
-        let scale = 2.0_f64.powi(rng.int(-40, 40) as i32);
+        let scale = ldexp(1.0, rng.int(-40, 40) as i32);
         let v = c(f(&mut rng, scale * 8.0), f(&mut rng, scale * 8.0));
         let mut pts: Vec<Coord2d> = (0..10)
             .map(|_| {
@@ -487,7 +488,7 @@ fn a_gap_exactly_the_width_is_reported_and_one_ulp_wider_is_not() {
             ng(2, 3)
         ]
     );
-    let wider = rect(13.0_f64.next_up(), 0.0, 20.0, 10.0);
+    let wider = rect(next_up(13.0_f64), 0.0, 20.0, 10.0);
     assert!(
         coverage_validate_with_gap(&[a.clone(), wider], 3.0)
             .unwrap()
@@ -496,7 +497,7 @@ fn a_gap_exactly_the_width_is_reported_and_one_ulp_wider_is_not() {
     // And the width one ulp below the gap does not report it either.
     let b = rect(13.0, 0.0, 20.0, 10.0);
     assert!(
-        coverage_validate_with_gap(&[a, b], 3.0_f64.next_down())
+        coverage_validate_with_gap(&[a, b], next_down(3.0_f64))
             .unwrap()
             .is_empty()
     );
@@ -552,7 +553,7 @@ fn vertices_moved_inward_by_a_known_amount_open_a_gap_of_that_width() {
         let right = rect(10.0, 0.0, 20.0, 10.0);
         let polys = [left, right];
         let at = coverage_validate_with_gap(&polys, k).unwrap();
-        let below = coverage_validate_with_gap(&polys, k.next_down()).unwrap();
+        let below = coverage_validate_with_gap(&polys, next_down(k)).unwrap();
         assert!(gaps(&at) > 0, "reported at width {k}");
         assert_eq!(gaps(&below), 0, "not reported just below {k}");
         assert_eq!(at, brute_issues(&polys, Some(k)));
@@ -590,29 +591,29 @@ fn gap_windows_contain_the_exact_grown_box() {
         let frac = |rng: &mut Rng| 1.0 + (rng.next() >> 12) as f64 / (1_u64 << 52) as f64;
         let e1 = rng.int(-50, 50) as i32;
         let a = c(
-            frac(&mut rng) * 2.0_f64.powi(e1),
-            -frac(&mut rng) * 2.0_f64.powi(e1),
+            frac(&mut rng) * ldexp(1.0, e1),
+            -frac(&mut rng) * ldexp(1.0, e1),
         );
         let b = c(a.x + frac(&mut rng), a.y + frac(&mut rng));
-        let w = frac(&mut rng) * 2.0_f64.powi(rng.int(-50, 50) as i32);
+        let w = frac(&mut rng) * ldexp(1.0, rng.int(-50, 50) as i32);
         let win = gap_window(a, b, w);
-        let (s, e) = two_sum(a.x.min(b.x), -w);
+        let (s, e) = two_sum(fmin(a.x, b.x), -w);
         assert!(
             s - win.min().x >= -e,
             "x lower bound above the exact grown box"
         );
         inward += u32::from(e < 0.0);
-        let (s, e) = two_sum(a.y.min(b.y), -w);
+        let (s, e) = two_sum(fmin(a.y, b.y), -w);
         assert!(
             s - win.min().y >= -e,
             "y lower bound above the exact grown box"
         );
-        let (s, e) = two_sum(a.x.max(b.x), w);
+        let (s, e) = two_sum(fmax(a.x, b.x), w);
         assert!(
             win.max().x - s >= e,
             "x upper bound below the exact grown box"
         );
-        let (s, e) = two_sum(a.y.max(b.y), w);
+        let (s, e) = two_sum(fmax(a.y, b.y), w);
         assert!(
             win.max().y - s >= e,
             "y upper bound below the exact grown box"
@@ -656,7 +657,7 @@ fn check_union(polys: &[Polygon]) -> crate::types::MultiPolygon {
     }
     let (i, o) = (sum_in.value(), sum_out.value());
     assert!(
-        (i - o).abs() <= 1e-12 * i.abs().max(1.0),
+        fabs(i - o) <= 1e-12 * fmax(fabs(i), 1.0),
         "areas {i} vs {o}"
     );
     u
@@ -979,7 +980,7 @@ fn reference_distinct_segments(segs: &[(Coord2d, Coord2d)]) -> Vec<(Coord2d, Coo
 fn reference_number_vertices(
     segments: &[(Coord2d, Coord2d)],
 ) -> (Vec<Coord2d>, Vec<(usize, usize)>) {
-    let mut ids = std::collections::BTreeMap::new();
+    let mut ids = alloc::collections::BTreeMap::new();
     let mut coords: Vec<Coord2d> = Vec::new();
     let mut edges = Vec::new();
     for &(a, b) in segments {
@@ -1059,7 +1060,7 @@ fn the_sorted_segments_and_numbering_equal_the_ordered_maps_bit_for_bit() {
 fn reference_split_loops(walk: &[usize]) -> Vec<Vec<usize>> {
     let mut loops = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
-    let mut at = std::collections::BTreeMap::new();
+    let mut at = alloc::collections::BTreeMap::new();
     for &v in walk {
         if let Some(&p) = at.get(&v) {
             let lp: Vec<usize> = stack.drain(p..).collect();
@@ -1145,9 +1146,12 @@ fn orientation_at_the_smallest_vertex_matches_the_area_sign() {
         let n = 4 + (rng.next() % 30) as usize;
         let mut pts: Vec<Coord2d> = (0..n)
             .map(|k| {
-                let t = k as f64 / n as f64 * std::f64::consts::TAU;
+                let t = k as f64 / n as f64 * core::f64::consts::TAU;
                 let r = 3.0 + (rng.next() % 6) as f64;
-                c((r * t.cos()).round(), (r * t.sin()).round())
+                c(
+                    round(r * elementa::f64::cos(t)),
+                    round(r * elementa::f64::sin(t)),
+                )
             })
             .collect();
         pts.dedup();

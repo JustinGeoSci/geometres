@@ -18,12 +18,12 @@
 //! node). A node's degree counts edge ends, so a closed line string adds two
 //! to its own node.
 
+use alloc::{boxed::Box, vec, vec::Vec};
 use core::cmp::Ordering;
-use std::collections::HashMap;
 
 use crate::GeometryError;
 use crate::exact::on_segment;
-use crate::ops::basic::{key, lex, lex_seq};
+use crate::ops::basic::{key, lex, lex_seq, number_by_first_occurrence};
 use crate::predicates::{Borrowed, Relatable, borrowed};
 use crate::types::{Coord2d, CoordSeq, Geometry, LineString, MultiLineString};
 
@@ -64,20 +64,13 @@ struct Graph<'a> {
 
 impl<'a> Graph<'a> {
     fn new(lines: Vec<&'a LineString>) -> Self {
-        let mut index: HashMap<(u64, u64), usize> = HashMap::new();
-        let mut node_pt: Vec<Coord2d> = Vec::new();
-        let mut node = |c: Coord2d, node_pt: &mut Vec<Coord2d>| {
-            *index.entry(key(c)).or_insert_with(|| {
-                node_pt.push(c);
-                node_pt.len() - 1
-            })
-        };
-        let mut ends = Vec::with_capacity(lines.len());
-        for l in &lines {
-            let s = node(l.start(), &mut node_pt);
-            let e = node(l.end(), &mut node_pt);
-            ends.push((s, e));
-        }
+        // The endpoints in order, start then end of each line; nodes are
+        // numbered by first occurrence among them.
+        let pts: Vec<Coord2d> = lines.iter().flat_map(|l| [l.start(), l.end()]).collect();
+        let keys: Vec<(u64, u64)> = pts.iter().map(|&c| key(c)).collect();
+        let (id, first) = number_by_first_occurrence(&keys);
+        let node_pt: Vec<Coord2d> = first.into_iter().map(|i| pts[i]).collect();
+        let ends: Vec<(usize, usize)> = id.chunks_exact(2).map(|p| (p[0], p[1])).collect();
         let mut star = vec![Vec::new(); node_pt.len()];
         for (k, &(s, e)) in ends.iter().enumerate() {
             star[s].push((k, true));

@@ -4,6 +4,8 @@
 //! horizontal line, located exactly in one pass over the edges that meet
 //! the line.
 
+use crate::minmax::{fmax, fmin};
+use alloc::{vec, vec::Vec};
 use arithmetica::Sign;
 
 use super::{Kind, PreparedPolygonal};
@@ -199,7 +201,7 @@ impl PreparedPolygonal {
                     let rings = core::iter::once(p.exterior()).chain(p.holes().iter());
                     for (ring, rg) in rings.enumerate() {
                         for (edge, (a, b)) in rg.edges().enumerate() {
-                            if a.y.min(b.y) <= y && a.y.max(b.y) >= y {
+                            if fmin(a.y, b.y) <= y && fmax(a.y, b.y) >= y {
                                 visit(EdgeRef { part, ring, edge }, a, b);
                             }
                         }

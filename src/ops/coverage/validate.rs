@@ -5,7 +5,9 @@
 //! segment test. Candidate pairs come from box indexes through the private
 //! seam, which never loses a pair whose boxes meet.
 
-use std::collections::BTreeSet;
+use crate::minmax::{fmax, fmin};
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 use arithmetica::Sign;
 
@@ -199,8 +201,8 @@ fn ordered(a: Coord2d, b: Coord2d) -> (Coord2d, Coord2d) {
 /// helper and its proof). A pair within `width` has boxes within `width` on each axis,
 /// so the other edge's box meets this window.
 pub(super) fn gap_window(a: Coord2d, b: Coord2d, width: f64) -> Envelope {
-    let lo = Coord2d::new(a.x.min(b.x), a.y.min(b.y));
-    let hi = Coord2d::new(a.x.max(b.x), a.y.max(b.y));
+    let lo = Coord2d::new(fmin(a.x, b.x), fmin(a.y, b.y));
+    let hi = Coord2d::new(fmax(a.x, b.x), fmax(a.y, b.y));
     grow_outward((lo, hi), width)
 }
 

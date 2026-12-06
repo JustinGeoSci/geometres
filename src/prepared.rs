@@ -1,28 +1,28 @@
 // src/prepared.rs
 
-//! Prepared polygonal masks for repeated predicate queries (ADR-29).
+//! Prepared polygonal masks for repeated predicate queries (D29).
 //!
 //! A mask prepared once answers repeated relate queries in less time than
 //! the unprepared operation, and every answer is **identical** to the one the
 //! unprepared operation returns. **Preparation changes the cost of a query
 //! rather than its result.**
 //!
-//! # The prepared-geometry contract
+//! # Guarantees
 //!
 //! 1. **Identity.** For every input, a prepared operation returns exactly
 //!    what the unprepared operation returns: the same `IntersectionMatrix`
-//!    cell for cell, the same output bytes and the same refusal with the
+//!    cell for cell, the same output bytes, and the same refusal with the
 //!    same reason and `inputs`.
 //!
-//! 2. **Simplicity (ADR-32).** Preparation runs
+//! 2. **Simplicity.** Preparation runs
 //!    [`exact::first_self_contact`](crate::exact::first_self_contact) on
 //!    every ring of every part, once. If every ring is simple, the
 //!    preparation is `Simple`, and the fast structures may assume simple
 //!    rings. Otherwise it is `Delegating`: every query calls the unprepared
 //!    operation, and is correct and not faster. The verdict is visible
 //!    ([`PreparedPolygonal::is_delegating`]), so a caller can see why a mask
-//!    is slow. The constructors are unchanged (ADR-27): a non-simple
-//!    ring is still a `Polygon` if `Polygon::new` accepted it.
+//!    is slow. The constructors are unchanged (D27), so a non-simple ring is
+//!    still a `Polygon` if `Polygon::new` accepted it.
 //!
 //! 3. Exactness of a rounded result. A predicate evaluated on a rounded
 //!    overlay result is exact for that result rather than for the operands
@@ -98,7 +98,7 @@
 //!
 //! # The predicates
 //!
-//! `intersects`, `disjoint`, `covers`, `contains` and `within` answer from
+//! `intersects`, `disjoint`, `covers`, `contains`, and `within` answer from
 //! the full matrix through its predicate methods, after one envelope early-out
 //! each: separated boxes decide `intersects` and `disjoint` (as in step 1),
 //! and a `g` whose box is not within the mask's box cannot be covered or
@@ -111,7 +111,10 @@
 //! part, exactly as the unindexed `locate` does, so no containment tree is
 //! built.
 
-use std::sync::OnceLock;
+use crate::minmax::{fmax, fmaximum, fmin};
+use crate::once::{Once, Packed};
+use alloc::{vec, vec::Vec};
+use elementa::f64::next_up;
 
 use crate::error::GeometryError;
 use crate::exact::first_self_contact;
@@ -142,6 +145,32 @@ pub struct DelegationReason {
     pub edges: (usize, usize),
 }
 
+/// A verdict in the crate's publish-once cache: a present flag, then `part`,
+/// `ring`, and the edge pair, one word each.
+impl Packed<5> for Option<DelegationReason> {
+    fn pack(self) -> [u64; 5] {
+        let Some(r) = self else {
+            return [0; 5];
+        };
+        [
+            1,
+            r.part as u64,
+            r.ring as u64,
+            r.edges.0 as u64,
+            r.edges.1 as u64,
+        ]
+    }
+    fn unpack(w: [u64; 5]) -> Self {
+        // Each value was a `usize` when packed, so it fits one again.
+        let at = |k: usize| usize::try_from(w[k]).unwrap_or(usize::MAX);
+        (w[0] == 1).then(|| DelegationReason {
+            part: at(1),
+            ring: at(2),
+            edges: (at(3), at(4)),
+        })
+    }
+}
+
 /// The simplicity verdict.
 #[derive(Clone, Debug)]
 enum Kind {
@@ -167,7 +196,7 @@ enum Kind {
     /// `is_delegating`) take it. So a parcel prepared for point queries
     /// alone never pays the simplicity check, which was most of its
     /// preparation.
-    Small(OnceLock<Option<DelegationReason>>),
+    Small(Once<Option<DelegationReason>, 5>),
     /// Some ring is not simple; every query runs the unprepared operation.
     Delegating(DelegationReason),
 }
@@ -214,7 +243,7 @@ pub struct PreparedPolygonal {
 impl PreparedPolygonal {
     /// Prepares `geom`. A mask of more than 64 ring edges takes its simplicity
     /// verdict now; when every ring is simple it builds the part boxes, the
-    /// part index and the edge index, and otherwise every query runs the
+    /// part index, and the edge index, and otherwise every query runs the
     /// unprepared operation. A mask of 64 edges or fewer builds no index and
     /// takes the verdict on the first query that needs it. The answers are the
     /// same in every case.
@@ -237,7 +266,7 @@ impl PreparedPolygonal {
             .map(crate::types::LinearRing::num_vertices)
             .sum();
         let kind = if edges > 0 && edges <= SMALL_MASK_EDGES {
-            Kind::Small(OnceLock::new())
+            Kind::Small(Once::new())
         } else if let Some(reason) = first_non_simple_ring(parts) {
             Kind::Delegating(reason)
         } else {
@@ -270,7 +299,7 @@ impl PreparedPolygonal {
             Kind::Delegating(r) => Some(*r),
             Kind::Simple { .. } => None,
             Kind::Small(verdict) => {
-                *verdict.get_or_init(|| first_non_simple_ring(self.mask.polygons()))
+                verdict.get_or_init(|| first_non_simple_ring(self.mask.polygons()))
             }
         }
     }
@@ -332,7 +361,14 @@ impl PreparedPolygonal {
             .zip(boxes)
             .filter(|(a, _)| **a)
             .map(|(_, b)| (b.min().x, b.min().y, b.max().x, b.max().y))
-            .reduce(|e, f| (e.0.min(f.0), e.1.min(f.1), e.2.max(f.2), e.3.max(f.3)));
+            .reduce(|e, f| {
+                (
+                    fmin(e.0, f.0),
+                    fmin(e.1, f.1),
+                    fmax(e.2, f.2),
+                    fmax(e.3, f.3),
+                )
+            });
 
         // The candidate edges.
         // The candidate edges near `other`, taken from the index once, so
@@ -496,10 +532,10 @@ impl PreparedPolygonal {
                     let rings = core::iter::once(p.exterior()).chain(p.holes().iter());
                     for (ring, r) in rings.enumerate() {
                         for (edge, (a, b)) in r.edges().enumerate() {
-                            if a.x.min(b.x) <= window.max().x
-                                && a.x.max(b.x) >= window.min().x
-                                && a.y.min(b.y) <= window.max().y
-                                && a.y.max(b.y) >= window.min().y
+                            if fmin(a.x, b.x) <= window.max().x
+                                && fmax(a.x, b.x) >= window.min().x
+                                && fmin(a.y, b.y) <= window.max().y
+                                && fmax(a.y, b.y) >= window.min().y
                             {
                                 visit(EdgeRef { part, ring, edge });
                             }
@@ -597,25 +633,31 @@ impl PreparedPolygonal {
             return Ok(0.0);
         }
         let mask_elements = dist::elements(predicates::Borrowed::MultiPolygon(&self.mask));
-        let m = dist::coordinate_magnitude(&probe).max(dist::coordinate_magnitude(&mask_elements));
+        let m = fmaximum(
+            dist::coordinate_magnitude(&probe),
+            dist::coordinate_magnitude(&mask_elements),
+        );
         let delta = dist::DIST_ERR_C * dist::U * m;
-        let mut best = dist::pair_distance(probe[0], mask_elements[0]);
+        // Keys and one square root per improvement, as in the free function,
+        // so every radius and the result are its values.
+        let mut best = dist::Nearest::new();
+        best.offer(dist::pair_key(probe[0], mask_elements[0]));
         for &e in &probe {
-            let r = (best + delta).next_up();
+            let r = next_up(best.value() + delta);
             if !r.is_finite() {
                 for &other_e in &mask_elements {
-                    best = best.min(dist::pair_distance(e, other_e));
+                    best.offer(dist::pair_key(e, other_e));
                 }
                 continue;
             }
             let window = dist::grow_outward(e.corners(), r);
             self.edges_near(&window, |er| {
                 let (a, b) = self.edge(er);
-                best = best.min(dist::pair_distance(e, dist::Element::Segment(a, b)));
+                best.offer(dist::pair_key(e, dist::Element::Segment(a, b)));
             });
         }
         // The free function's zero guard, so the two agree bit for bit.
-        Ok(dist::certified_positive(best))
+        Ok(dist::certified_positive(best.value()))
     }
 
     /// The operand the exact questions run over: indexed when `Simple`.
@@ -724,9 +766,9 @@ fn first_non_simple_ring(parts: &[Polygon]) -> Option<DelegationReason> {
 
 /// The closed box of every coordinate of `g`, or `None` for an empty
 /// geometry, from the cached boxes of its lines and rings (holes lie inside
-/// exteriors). Its bounds are only compared, so the sign of a zero bound,
-/// the one way it can differ from a pass over the coordinates
-/// ([`bbox_fold`](crate::types::bbox_fold)), does not matter.
+/// exteriors). Its bounds are only compared. The fold gives the bounds a
+/// pass over the coordinates would, bit for bit
+/// ([`bbox_fold`](crate::types::bbox_fold)).
 fn envelope_of(g: &Geometry) -> Result<Option<Envelope>, GeometryError> {
     let bbox = match g {
         Geometry::Point(p) => {
@@ -758,7 +800,7 @@ fn separated(a: &Envelope, b: &Envelope) -> bool {
 }
 
 /// The matrix of a non-empty areal A disjoint from a non-empty B of any
-/// type: `IE = 2`, `BE = 1`, `EI` and `EB` of B's own dimensions, `EE = 2`.
+/// type: `IE = 2`, `BE = 1`, `EI`, and `EB` of B's own dimensions, `EE = 2`.
 fn disjoint_matrix(other: &Geometry) -> IntersectionMatrix {
     let (ei, eb) = match predicates::dimension(other) {
         Dimension::Area => (Dimension::Area, Dimension::Line),

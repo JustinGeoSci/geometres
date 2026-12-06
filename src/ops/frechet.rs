@@ -72,9 +72,10 @@
 //!
 //! Neither function returns a coordinate.
 
+use alloc::vec;
 use arithmetica::Sign;
 
-use super::distance as dist;
+use super::distance::{self as dist, Key};
 use crate::GeometryError;
 use crate::types::{Coord2d, LineString};
 
@@ -156,23 +157,26 @@ pub fn frechet_distance(a: &LineString, b: &LineString) -> Result<f64, GeometryE
     if a.coords().as_slice() == b.coords().as_slice() {
         return Ok(0.0);
     }
+    // The program on keys (`distance::keys`): min and max commute with the
+    // key ordering, so finishing the last entry gives the value form's
+    // `fminimum`/`fmaximum` program bit for bit, with one square root.
     let (rows, cols) = by_length(a, b);
-    let mut row = vec![f64::INFINITY; cols.len()];
+    let mut row = vec![Key::INF; cols.len()];
     for (i, &p) in rows.iter().enumerate() {
-        let mut diag = f64::INFINITY;
+        let mut diag = Key::INF;
         for (j, &q) in cols.iter().enumerate() {
             let up = row[j];
-            let left = if j > 0 { row[j - 1] } else { f64::INFINITY };
+            let left = if j > 0 { row[j - 1] } else { Key::INF };
             let from = if i == 0 && j == 0 {
-                0.0
+                Key::ZERO
             } else {
                 up.min(left).min(diag)
             };
             diag = up;
-            row[j] = point_distance(p, q).max(from);
+            row[j] = point_key(p, q).max(from);
         }
     }
-    let value = row[cols.len() - 1];
+    let value = row[cols.len() - 1].finish();
     debug_assert!(
         value > 0.0,
         "unequal lines have a positive computed distance"
@@ -191,8 +195,8 @@ fn by_length<'g>(a: &'g LineString, b: &'g LineString) -> (&'g [Coord2d], &'g [C
     if p.len() >= q.len() { (p, q) } else { (q, p) }
 }
 
-/// The `f64` distance between two points: `distance`'s point-to-point
-/// element distance, so the bound is the one derived there.
-fn point_distance(p: Coord2d, q: Coord2d) -> f64 {
-    dist::pair_distance(dist::Element::Point(p), dist::Element::Point(q))
+/// The key of the `f64` distance between two points: `distance`'s
+/// point-to-point element distance, so the bound is the one derived there.
+fn point_key(p: Coord2d, q: Coord2d) -> Key {
+    dist::pair_key(dist::Element::Point(p), dist::Element::Point(q))
 }

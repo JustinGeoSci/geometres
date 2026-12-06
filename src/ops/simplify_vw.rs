@@ -94,8 +94,11 @@
 //! Every vertex of the result is a vertex of the input; nothing is
 //! constructed.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use crate::minmax::fmaximum;
+use alloc::collections::BinaryHeap;
+use alloc::{vec, vec::Vec};
+use core::cmp::Reverse;
+use elementa::f64::fabs;
 
 use super::simplify::check_tolerance;
 use super::simplify_topology::sealed::{self, Flat, Kept};
@@ -128,7 +131,7 @@ impl Simplifiable for GeometryCollection {}
 /// Visvalingam–Whyatt simplification, vouched: repeatedly remove the vertex
 /// whose effective area (the triangle it forms with its two current
 /// neighbors) is smallest, while that area is below `threshold`. See the
-/// [module documentation](self) for the elimination, the selection rule and
+/// [module documentation](self) for the elimination, the selection rule, and
 /// the vouch.
 ///
 /// The result has the same type as `g`, and every one of its vertices is a
@@ -234,7 +237,7 @@ pub(crate) struct Elimination {
 /// recomputes it bit for bit), with a non-finite value read as `+∞`.
 pub(crate) fn effective_area(a: Coord2d, b: Coord2d, c: Coord2d) -> f64 {
     let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    let area = cross.abs() * 0.5;
+    let area = fabs(cross) * 0.5;
     if area.is_finite() {
         area
     } else {
@@ -312,7 +315,7 @@ pub(crate) fn eliminate(
         alive -= 1;
         next[b] = a;
         prev[a] = b;
-        last = area.max(last);
+        last = fmaximum(area, last);
         removed.push((i, last));
         for j in [b, a] {
             stamp[j] = stamp[j].wrapping_add(1);

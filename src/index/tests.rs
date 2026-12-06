@@ -18,7 +18,7 @@
 
 use super::*;
 use crate::types::{CoordSeq, LinearRing};
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 // ===========================================================================
 // Builders and readers

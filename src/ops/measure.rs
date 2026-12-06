@@ -39,10 +39,9 @@
 //!
 //! **Magnitude.** For the area, with `bᵢ` each polygon's own bound
 //! (`ops/area.rs`) and `aᵢ` its computed area, the error of the sum is at
-//! most `Σbᵢ + (ε + γ_k²)·Σaᵢ`. For the length the per-term accuracy is
-//! measured, not proven ([`super::edge_length`]: `hypot`'s accuracy is the
-//! platform's), so the collection's length is measured too; the composition
-//! adds at most `(ε + γ_k²)·Σℓᵢ`.
+//! most `Σbᵢ + (ε + γ_k²)·Σaᵢ`. For the length, with `cᵢ` each element's
+//! own bound (`ops/length.rs`) and `ℓᵢ` its computed length, the error is at
+//! most `Σcᵢ + (ε + γ_k²)·Σℓᵢ`.
 
 use crate::accum::Accum;
 use crate::types::{Geometry, GeometryCollection, Polygon};

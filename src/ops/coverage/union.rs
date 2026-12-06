@@ -3,7 +3,8 @@
 //! The union of a valid coverage by removing shared edges (the argument is
 //! on `coverage_union`).
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use crate::GeometryError;
 use crate::types::{Coord2d, LinearRing, MultiPolygon, Polygon};

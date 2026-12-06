@@ -27,6 +27,7 @@
 use crate::exact::kernel::{first_self_contact, on_segment, segments_properly_cross};
 use crate::predicates::{Borrowed, Relatable, borrowed};
 use crate::types::{Coord2d, Geometry, LineString, MultiLineString, MultiPoint, Polygon};
+use alloc::vec::Vec;
 
 /// `true` if `g` is simple in the OGC sense; the documentation of src/ops/simple.rs
 /// gives the rule for each type.

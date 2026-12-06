@@ -36,6 +36,8 @@
 //! `orient2d_rational` computes exactly. So the comparator is the same
 //! function on the same real numbers.
 
+use crate::minmax::{fmax, fmin};
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use arithmetica::{RationalCoord2d, Sign, orient2d, orient2d_rational, rational_compare_along};
@@ -98,12 +100,12 @@ impl ExactPoint<'_> {
                 };
                 within(
                     AXIS_X,
-                    Coord2d::new(a.x.min(b.x), 0.0),
-                    Coord2d::new(a.x.max(b.x), 0.0),
+                    Coord2d::new(fmin(a.x, b.x), 0.0),
+                    Coord2d::new(fmax(a.x, b.x), 0.0),
                 ) && within(
                     AXIS_Y,
-                    Coord2d::new(0.0, a.y.min(b.y)),
-                    Coord2d::new(0.0, a.y.max(b.y)),
+                    Coord2d::new(0.0, fmin(a.y, b.y)),
+                    Coord2d::new(0.0, fmax(a.y, b.y)),
                 )
             }
         }

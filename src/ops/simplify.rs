@@ -25,21 +25,21 @@
 //! | multipolygon parts meet at most at points | [`MultiPolygon::new`] |
 //!
 //! This is assembly, not new numerics. The only inexact arithmetic is the
-//! RDP distance test itself, *which* decides *which* vertices to drop; it
-//! cannot make a result wrong, only different, because every result is then
-//! judged exactly.
+//! choice of which vertex splits a chord; it cannot make a result wrong,
+//! only different, because every result is then judged exactly, and the
+//! tolerance itself is decided exactly (below).
 //!
 //! # What the unvouched entry point can and cannot hand back
 //!
 //! An [`Unvouched<Polygon>`] holds a `Polygon`, and `Polygon::new` enforces
-//! winding, degeneracy and hole placement. The one defect it does **not**
+//! winding, degeneracy, and hole placement. The one defect it does **not**
 //! enforce is simplicity. So `simplify_unvouched` returns
 //! `Ok(Unvouched(..))` exactly when the result is a constructible polygon
 //! whose only defect is a ring that touches or crosses itself, and `Err`
 //! otherwise. A hole pushed outside its exterior, holes that now overlap,
 //! an inverted or collapsed ring, or (for a multipolygon) parts that now
 //! overlap are not polygons at all, and are reported as the constructor's
-//! error from both entry points. Nothing is repaired, dropped or reversed to
+//! error from both entry points. Nothing is repaired, dropped, or reversed to
 //! make a value fit.
 //!
 //! # Tolerance
@@ -51,11 +51,19 @@
 //! the chord, where the two readings differ. A negative or non-finite
 //! tolerance is an error rather than a request to keep everything.
 //!
-//! **The distance test is a selection rule, evaluated in `f64`.** A vertex
-//! whose true distance lies within rounding of `tolerance` may go either
-//! way. That choice is never a correctness claim: whichever vertices are
-//! chosen, the result is vouched exactly or refused, so the `f64` test
-//! decides *which* valid answer is returned, not whether it is valid.
+//! **The tolerance is decided exactly.** A chord drops its interior
+//! vertices only when `arithmetica`'s exact point-to-segment comparison
+//! has shown every one of them within `tolerance`, so **every dropped
+//! vertex is within `tolerance` of the chord that replaced it**, with no
+//! rounding at the boundary. A vertex exactly at `tolerance` is dropped.
+//!
+//! **Which vertex splits a chord is a selection rule, evaluated in `f64`:**
+//! the first vertex with the largest squared distance, computed without a
+//! square root. When that vertex is within `tolerance` but another is not
+//! (a near-tie the `f64` comparison misordered), the chord splits at the
+//! first vertex beyond `tolerance` instead. Whichever vertex is chosen, the
+//! result is vouched exactly or refused, so the selection decides *which*
+//! valid answer is returned, not whether it is valid.
 //!
 //! # Pinched holes
 //!
@@ -95,43 +103,108 @@ use crate::types::{
     Coord2d, CoordSeq, LineString, LinearRing, MaybeVouched, MultiLineString, MultiPolygon,
     Polygon, Unvouched, UnvouchedReason,
 };
+use alloc::{vec, vec::Vec};
 
 // ===========================================================================
 // The distance test
 // ===========================================================================
 
-/// Distance from `p` to the closed segment `ab`, or `None` where the
-/// arithmetic did not produce a finite value.
+/// The squared `f64` distance from `p` to the closed segment `ab`, or `None`
+/// where the arithmetic did not produce a finite value. A selection key
+/// only: which vertex is farthest, never whether it is within tolerance.
 ///
-/// `hypot` for the lengths (no spurious overflow or underflow in the
-/// squares); the perpendicular distance is `|cross| / |ab|`,
-/// which is one rounding of each factor. A non-finite result can only come
-/// from an overflowing product at coordinates above about `1e154`; the
-/// caller keeps such a vertex, which is the conservative reading.
-pub(super) fn segment_distance(p: Coord2d, a: Coord2d, b: Coord2d) -> Option<f64> {
+/// The perpendicular case is `cross² / |ab|²`, the endpoint cases the
+/// squared distance to the nearer endpoint, so no square root is taken. A
+/// non-finite result can only come from an overflowing product at
+/// coordinates above about `1e154`; the caller keeps such a vertex, which
+/// is the conservative reading.
+pub(super) fn segment_key(p: Coord2d, a: Coord2d, b: Coord2d) -> Option<f64> {
     let (abx, aby) = (b.x - a.x, b.y - a.y);
     let (apx, apy) = (p.x - a.x, p.y - a.y);
-    let len = abx.hypot(aby);
-    let d = if len == 0.0 {
-        apx.hypot(apy)
+    let len2 = abx * abx + aby * aby;
+    let ap2 = apx * apx + apy * apy;
+    let d = if len2 == 0.0 {
+        ap2
     } else {
         // Projection parameter in units of |ab|², compared without dividing.
         // An overflow in either side would make the comparison meaningless,
         // so it is a "cannot measure" rather than a branch.
         let dot = apx * abx + apy * aby;
-        let len2 = len * len;
         if !dot.is_finite() || !len2.is_finite() {
             return None;
         }
         if dot <= 0.0 {
-            apx.hypot(apy)
+            ap2
         } else if dot >= len2 {
-            (p.x - b.x).hypot(p.y - b.y)
+            let (bpx, bpy) = (p.x - b.x, p.y - b.y);
+            bpx * bpx + bpy * bpy
         } else {
-            (abx * apy - aby * apx).abs() / len
+            let cross = abx * apy - aby * apx;
+            cross * cross / len2
         }
     };
     d.is_finite().then_some(d)
+}
+
+/// Whether `p` is farther than `tolerance` from the closed segment `ab`,
+/// decided exactly by `arithmetica`'s point-to-segment comparison (a
+/// degenerate segment is a point). Coordinates are finite by construction;
+/// should the comparison still report a non-finite input, the vertex counts
+/// as beyond, so it is kept.
+pub(super) fn beyond(p: Coord2d, a: Coord2d, b: Coord2d, tolerance: f64) -> bool {
+    !matches!(
+        arithmetica::compare_segment_distance([p.x, p.y], [a.x, a.y], [b.x, b.y], tolerance),
+        Ok(arithmetica::Sign::Negative | arithmetica::Sign::Zero)
+    )
+}
+
+/// The verdict on a chord: where it must split, or that every interior
+/// vertex is within tolerance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Chord {
+    /// A vertex beyond tolerance, or whose key could not be computed: the
+    /// chord splits there.
+    Split(usize),
+    /// Every interior vertex is within tolerance, decided exactly; the
+    /// first vertex with the largest key, where a caller that refuses the
+    /// chord for another reason splits it.
+    Within(usize),
+}
+
+/// The verdict on the chord `ab` over the interior vertices `lo + 1..hi`
+/// (`hi ≥ lo + 2`), each read through `at`. A vertex whose key could not be
+/// computed splits it first, since it may be the farthest; otherwise the
+/// first vertex with the largest key splits it if it is beyond `tolerance`;
+/// otherwise the first vertex beyond `tolerance` does, which only a
+/// near-tie the `f64` keys misordered can produce; otherwise every vertex is
+/// within.
+pub(super) fn chord(
+    lo: usize,
+    hi: usize,
+    a: Coord2d,
+    b: Coord2d,
+    tolerance: f64,
+    at: impl Fn(usize) -> Coord2d,
+) -> Chord {
+    let mut best: Option<(usize, f64)> = None;
+    for k in lo + 1..hi {
+        match segment_key(at(k), a, b) {
+            None => return Chord::Split(k),
+            Some(d) => {
+                if best.is_none_or(|(_, bd)| d > bd) {
+                    best = Some((k, d));
+                }
+            }
+        }
+    }
+    let far = best.map_or(lo + 1, |(k, _)| k);
+    if beyond(at(far), a, b, tolerance) {
+        return Chord::Split(far);
+    }
+    match (lo + 1..hi).find(|&k| k != far && beyond(at(k), a, b, tolerance)) {
+        Some(k) => Chord::Split(k),
+        None => Chord::Within(far),
+    }
 }
 
 // ===========================================================================
@@ -145,8 +218,9 @@ pub(super) fn segment_distance(p: Coord2d, a: Coord2d, b: Coord2d) -> Option<f64
 /// the vertex count in the worst case (a monotone spiral), and a parcel ring
 /// can have thousands of vertices.
 ///
-/// The farthest vertex is the first one attaining the maximum, so the result
-/// is deterministic and independent of evaluation order.
+/// Each chord splits where [`chord`] says, so the result is
+/// deterministic and independent of evaluation order, and every vertex it
+/// drops is within `tolerance` of its chord, decided exactly.
 fn mark_chain(pts: &[Coord2d], lo: usize, hi: usize, tolerance: f64, keep: &mut [bool]) {
     keep[lo] = true;
     keep[hi] = true;
@@ -155,29 +229,7 @@ fn mark_chain(pts: &[Coord2d], lo: usize, hi: usize, tolerance: f64, keep: &mut 
         if hi <= lo + 1 {
             continue;
         }
-        let (a, b) = (pts[lo], pts[hi]);
-        let mut best: Option<(usize, f64)> = None;
-        let mut unknown: Option<usize> = None;
-        for (i, &p) in pts.iter().enumerate().take(hi).skip(lo + 1) {
-            match segment_distance(p, a, b) {
-                None => {
-                    unknown.get_or_insert(i);
-                }
-                Some(d) => {
-                    if best.is_none_or(|(_, bd)| d > bd) {
-                        best = Some((i, d));
-                    }
-                }
-            }
-        }
-        // A vertex whose distance could not be computed is kept and splits
-        // the chain, **before** any finite maximum: it may be the farthest.
-        let split = match (unknown, best) {
-            (Some(i), _) => Some(i),
-            (None, Some((i, d))) if d > tolerance => Some(i),
-            _ => None,
-        };
-        if let Some(i) = split {
+        if let Chord::Split(i) = chord(lo, hi, pts[lo], pts[hi], tolerance, |k| pts[k]) {
             keep[i] = true;
             stack.push((lo, i));
             stack.push((i, hi));
@@ -217,7 +269,7 @@ fn simplify_ring(pts: &[Coord2d], tolerance: f64) -> Vec<Coord2d> {
     for (i, &p) in pts.iter().enumerate().skip(1) {
         // A non-finite distance means a vertex too far to measure: it is the
         // farthest, and the first such wins.
-        match segment_distance(p, anchor, anchor) {
+        match segment_key(p, anchor, anchor) {
             None => {
                 far = i;
                 break;

@@ -13,6 +13,7 @@ use crate::types::{
     Coord2d, CoordSeq, Envelope, Geometry, GeometryCollection, LineString, LinearRing,
     MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
 };
+use alloc::{vec, vec::Vec};
 
 #[cfg(feature = "3d")]
 use crate::types3d::{

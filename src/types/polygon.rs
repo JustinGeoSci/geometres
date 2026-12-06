@@ -22,10 +22,11 @@
 use crate::GeometryError;
 use crate::exact::kernel as exact;
 use crate::types::linear_ring::LinearRing;
+use alloc::{vec, vec::Vec};
 
 /// A polygon with an exterior ring and zero or more interior hole rings.
 ///
-/// # Winding Order Convention
+/// # Winding order convention
 ///
 /// `Polygon::new()` enforces the OGC/simple-features winding convention:
 /// - The **exterior** ring must be **counterclockwise** (positive shoelace area).
@@ -90,7 +91,7 @@ impl Polygon {
 
     /// Construct a `Polygon` from an exterior ring and zero or more hole rings.
     ///
-    /// # Winding Order Enforcement
+    /// # Winding order enforcement
     ///
     /// Winding order is validated via the shoelace formula, whose sign is
     /// certified. Degenerate rings (exact area zero) are rejected before the

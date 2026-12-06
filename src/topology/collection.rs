@@ -101,7 +101,8 @@
 //! `deny(unwrap_used)` requires for these unreachable error arms return a
 //! neutral value rather than panic.
 
-use std::cmp::Ordering;
+use alloc::{vec, vec::Vec};
+use core::cmp::Ordering;
 
 use arithmetica::rational::{RationalCoord2d, rational_compare_along};
 

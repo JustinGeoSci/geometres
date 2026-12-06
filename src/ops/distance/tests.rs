@@ -32,6 +32,7 @@ use crate::types::{
     CoordSeq, Geometry, GeometryCollection, LineString, LinearRing, MultiLineString, MultiPoint,
     MultiPolygon, Point, Polygon,
 };
+use elementa::f64::{ldexp, next_down, next_up, round, sqrt, trunc};
 
 // ===========================================================================
 // Fixtures
@@ -90,7 +91,7 @@ enum OElem {
 }
 
 fn as_i(v: f64) -> i64 {
-    assert_eq!(v, v.trunc(), "oracle inputs are integer-valued");
+    assert_eq!(v, trunc(v), "oracle inputs are integer-valued");
     v as i64
 }
 
@@ -341,7 +342,7 @@ fn the_boundary_cases_answer_exactly() {
     // A 3-4-5 pair: d exactly the distance is true; one ulp below is false.
     let (p, q) = (pt(0.0, 0.0), pt(3.0, 4.0));
     assert!(dwithin(&p, &q, 5.0).unwrap());
-    assert!(!dwithin(&p, &q, 5.0_f64.next_down()).unwrap());
+    assert!(!dwithin(&p, &q, next_down(5.0_f64)).unwrap());
     assert_eq!(distance(&p, &q).unwrap(), 5.0);
 
     // Crossing segments: within 0, by the intersection branch, though every
@@ -363,32 +364,32 @@ fn the_boundary_cases_answer_exactly() {
     let flat = line(&[(0.0, 0.0), (10.0, 0.0)]);
     let above = line(&[(2.0, 5.0), (8.0, 5.0)]);
     assert!(dwithin(&flat, &above, 5.0).unwrap());
-    assert!(!dwithin(&flat, &above, 5.0_f64.next_down()).unwrap());
+    assert!(!dwithin(&flat, &above, next_down(5.0_f64)).unwrap());
     assert_eq!(distance(&flat, &above).unwrap(), 5.0);
 
     // Closest approach at an interior point of the segment: the point
     // projects inside, so neither endpoint attains the distance.
     let p = pt(5.0, 3.0);
     assert!(dwithin(&flat, &p, 3.0).unwrap());
-    assert!(!dwithin(&flat, &p, 3.0_f64.next_down()).unwrap());
+    assert!(!dwithin(&flat, &p, next_down(3.0_f64)).unwrap());
     assert_eq!(distance(&flat, &p).unwrap(), 3.0);
 
     // Segment to segment nearest at interior points (both project inside).
     let short = line(&[(3.0, 4.0), (7.0, 4.0)]);
     assert!(dwithin(&flat, &short, 4.0).unwrap());
-    assert!(!dwithin(&flat, &short, 4.0_f64.next_down()).unwrap());
+    assert!(!dwithin(&flat, &short, next_down(4.0_f64)).unwrap());
     assert_eq!(distance(&flat, &short).unwrap(), 4.0);
 
     // An exact non-integer tie the predicate still decides exactly:
     // distance √2 between (0,0) and (1,1); d = fl(√2) is one side of it.
     let diag = pt(1.0, 1.0);
     let origin = pt(0.0, 0.0);
-    let fl_sqrt2 = 2.0_f64.sqrt();
+    let fl_sqrt2 = sqrt(2.0);
     // fl(√2) > √2 (fl(√2)² > 2, checked exactly in rationals), so fl(√2)
     // is within and its lower neighbor is not: the predicate places the
     // boundary between consecutive floats, at the irrational distance.
     assert!(dwithin(&origin, &diag, fl_sqrt2).unwrap());
-    assert!(!dwithin(&origin, &diag, fl_sqrt2.next_down()).unwrap());
+    assert!(!dwithin(&origin, &diag, next_down(fl_sqrt2)).unwrap());
 }
 
 #[test]
@@ -557,7 +558,7 @@ fn the_prepared_forms_equal_the_direct_forms() {
         Geometry::MultiPoint(MultiPoint::new(vec![pt(100.0, 100.0), pt(31.0, 15.0)])),
     ];
     for g in &others {
-        for d in [0.0, 1.0, 2.0, 5.0, 5.0_f64.next_down(), 25.0] {
+        for d in [0.0, 1.0, 2.0, 5.0, next_down(5.0_f64), 25.0] {
             assert_eq!(
                 prepared.dwithin(g, d).unwrap(),
                 dwithin(&mask, g, d).unwrap(),
@@ -571,8 +572,9 @@ fn the_prepared_forms_equal_the_direct_forms() {
         );
     }
 
-    // A delegating mask (a self-crossing ring, accepted by `Polygon::new`,
-    // ADR-27): every edge is a candidate, and the answers still match.
+    // A delegating mask (a self-crossing ring, which `Polygon::new` accepts,
+    // since the constructors don't check simplicity): every edge is a
+    // candidate, and the answers still match.
     let crossing =
         Polygon::new_simple(ring(&[(0.0, 0.0), (5.0, 4.0), (0.0, 3.0), (4.0, 0.0)])).unwrap();
     let dmask = MultiPolygon::new(vec![crossing]).unwrap();
@@ -652,9 +654,9 @@ fn grow_outward_contains_the_exact_grown_box() {
         let e1 = (rng.next() % 121) as i32 - 60;
         let e2 = (rng.next() % 121) as i32 - 60;
         let frac = |rng: &mut Rng| 1.0 + (rng.next() >> 12) as f64 / (1_u64 << 52) as f64;
-        let v = frac(&mut rng) * 2.0_f64.powi(e1);
+        let v = frac(&mut rng) * ldexp(1.0, e1);
         let v = if rng.next().is_multiple_of(2) { v } else { -v };
-        let r = frac(&mut rng) * 2.0_f64.powi(e2);
+        let r = frac(&mut rng) * ldexp(1.0, e2);
         let e = grow_outward((c(v, v), c(v, v)), r);
 
         let (s, err) = two_sum(v, -r);
@@ -695,10 +697,10 @@ fn norm_is_exact_on_pythagorean_inputs_and_survives_the_prescale() {
     assert_eq!(norm(7.0, 0.0), 7.0);
     // Past 2^510 the squares would overflow; the prescale is exact
     // (powers of two), so the 3-4-5 triple stays exact at 2^520.
-    let s = 2.0_f64.powi(520);
+    let s = ldexp(1.0, 520);
     assert_eq!(norm(3.0 * s, 4.0 * s), 5.0 * s);
     // And below 2^-511 the squares would flush to zero without it.
-    let t = 2.0_f64.powi(-520);
+    let t = ldexp(1.0, -520);
     assert_eq!(norm(3.0 * t, 4.0 * t), 5.0 * t);
     // A non-finite difference propagates as +∞, never a finite wrong value.
     assert_eq!(norm(f64::INFINITY, 1.0), f64::INFINITY);
@@ -764,7 +766,7 @@ fn a_point_a_rounding_off_a_segment_is_not_at_distance_zero() {
         let t = (rng.next() % 1_000) as f64 / 1_000.0;
         let (px, mut py) = (ax + t * (bx - ax), ay + t * (by - ay));
         if rng.next().is_multiple_of(2) {
-            py = py.next_up();
+            py = next_up(py);
         }
         let s = line(&[(ax, ay), (bx, by)]);
         let q = pt(px, py);
@@ -814,19 +816,19 @@ fn a_point_a_rounding_off_a_segment_is_not_at_distance_zero() {
 
 /// `dwithin` and `distance`'s zero against the definition they replace:
 /// `intersects`, then the element scan. Generated pairs of polygons (with
-/// holes), multipolygons, lines and points on a small grid, so that they
-/// touch, cross with no endpoint near, nest, sit in holes and miss; and the
+/// holes), multipolygons, lines, and points on a small grid, so that they
+/// touch, cross with no endpoint near, nest, sit in holes, and miss; and the
 /// two crossing bars, which only the crossing test sees.
 #[test]
 fn matrix_free_contact_equals_intersects_then_elements() {
     fn star(rng: &mut Rng, cx: i64, cy: i64, n: usize, hole: bool) -> Option<Polygon> {
         let mut pts = Vec::new();
         for k in 0..n {
-            let t = std::f64::consts::TAU * (k as f64 + 0.4) / n as f64;
+            let t = core::f64::consts::TAU * (k as f64 + 0.4) / n as f64;
             let r = rng.int(3, 9) as f64;
             pts.push(c(
-                (cx as f64 + r * t.cos()).round(),
-                (cy as f64 + r * t.sin()).round(),
+                round(cx as f64 + r * elementa::f64::cos(t)),
+                round(cy as f64 + r * elementa::f64::sin(t)),
             ));
         }
         pts.dedup();
@@ -918,4 +920,33 @@ fn matrix_free_contact_equals_intersects_then_elements() {
     );
     assert_eq!(dwithin(&lh, &lv, 1.0), Ok(true));
     assert_eq!(distance(&lh, &lv), Ok(0.0));
+}
+
+// ===========================================================================
+// The prescale constants and the NaN contract of `norm`
+// ===========================================================================
+
+/// The four prescale values of `norm` are exactly `2^n`: biased exponent
+/// `1023 + n`, zero fraction. `norm`'s γ3 bound rests on the scaling being
+/// exact, so the bits are checked, not the values to a tolerance.
+#[test]
+fn prescale_constants_are_exact_powers_of_two() {
+    let bits = |n: i32| u64::try_from(1023 + n).unwrap() << 52;
+    assert_eq!(TWO_P510.to_bits(), bits(510));
+    assert_eq!(TWO_M511.to_bits(), bits(-511));
+    assert_eq!(TWO_P600.to_bits(), bits(600));
+    assert_eq!(TWO_M600.to_bits(), bits(-600));
+}
+
+/// `norm` documents `+∞` for a non-finite input. A NaN component must reach
+/// the finiteness check through `fmaximum`; a NaN-dropping maximum would
+/// return NaN here instead.
+#[test]
+fn norm_of_a_nan_component_is_infinite() {
+    let nan = core::hint::black_box(f64::NAN);
+    let one = core::hint::black_box(1.0);
+    assert_eq!(norm(nan, one), f64::INFINITY);
+    assert_eq!(norm(one, nan), f64::INFINITY);
+    assert_eq!(norm(nan, nan), f64::INFINITY);
+    assert_eq!(norm(f64::INFINITY, one), f64::INFINITY);
 }

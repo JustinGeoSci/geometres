@@ -10,12 +10,12 @@
 //!   than one predicate.
 //! - One free function per predicate ([`equals`], [`disjoint`],
 //!   [`intersects`], [`touches`], [`crosses`], [`within`], [`contains`],
-//!   [`overlaps`], [`covers`] and [`covered_by`]), each `relate(a, b)` read
+//!   [`overlaps`], [`covers`], and [`covered_by`]), each `relate(a, b)` read
 //!   one way.
 //!
 //! Every one of them takes its operands as `&impl Relatable`: a borrowed
 //! [`Point`], [`LineString`], [`Polygon`], [`MultiPoint`],
-//! [`MultiLineString`], [`MultiPolygon`], [`GeometryCollection`] or
+//! [`MultiLineString`], [`MultiPolygon`], [`GeometryCollection`], or
 //! [`Geometry`], in any combination. A collection operand is accepted when
 //! its polygonal leaves together form a valid `MultiPolygon` (line and point
 //! leaves are unrestricted), and refused with
@@ -47,7 +47,7 @@
 //!
 //! # Exactness
 //!
-//! The matrix is exact: every sign decision is `arithmetica::orient2d` on
+//! The matrix is exact; every sign decision is `arithmetica::orient2d` on
 //! the input coordinates (`topology`). Each predicate is a fixed boolean
 //! function of the matrix and the two dimensions, so each is exact too.
 
@@ -193,7 +193,7 @@ pub fn dimension(g: &impl Relatable) -> Dimension {
     }
 }
 
-/// Classify a coordinate against a polygon: interior, boundary or exterior.
+/// Classify a coordinate against a polygon: interior, boundary, or exterior.
 ///
 /// Exact. Every sign decision goes through `arithmetica::orient2d` on the
 /// original coordinates, so the verdict is correct rather than
@@ -662,7 +662,7 @@ mod tests {
     /// The relations between the matrix-level predicates that hold by
     /// definition, on every matrix: `covered_by` is `covers` of the
     /// transpose, `within` is `contains` of the transpose, `disjoint` is the
-    /// complement of `intersects`, and `equals`, `intersects`, `disjoint`
+    /// complement of `intersects`, and `equals`, `intersects`, `disjoint`,
     /// and `touches` are symmetric.
     #[test]
     fn predicates_relate_as_defined_on_every_matrix() {

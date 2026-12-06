@@ -1,7 +1,7 @@
 // src/ops/pinch.rs
 
 //! The exact *pinch* split: a closed coordinate sequence cut at every vertex it
-//! passes through twice (ADR-26, ADR-32).
+//! passes through twice (D26, D32).
 //!
 //! A *pinch* is a ring that visits one of its own vertices twice, such as
 //! ESRI's "inverted hole" (an exterior that loops in to draw a hole touching
@@ -24,7 +24,9 @@
 //! sequence with a non-finite coordinate is returned whole: it is not a
 //! ring, and the constructors refuse it.
 
+use crate::ops::basic::number_by_first_occurrence;
 use crate::types::{Coord2d, CoordSeq};
+use alloc::{vec, vec::Vec};
 
 /// Splits a closed coordinate sequence at every vertex it passes through
 /// twice, exactly.
@@ -105,19 +107,25 @@ fn key(c: &Coord2d) -> (u64, u64) {
 
 /// The stack pass (see [`split_pinches`]).
 fn split_at_repeats(v: &[Coord2d]) -> Vec<Vec<Coord2d>> {
+    // Each vertex's identity, numbered, so the open positions are a vector
+    // indexed by number: `at[d]` is where vertex `d` sits on the stack.
+    let keys: Vec<(u64, u64)> = v.iter().map(key).collect();
+    let (id, first) = number_by_first_occurrence(&keys);
     let mut loops = Vec::new();
     let mut stack: Vec<Coord2d> = Vec::with_capacity(v.len());
-    let mut at: std::collections::HashMap<(u64, u64), usize> = std::collections::HashMap::new();
-    for c in v {
-        if let Some(&p) = at.get(&key(c)) {
+    let mut stack_id: Vec<usize> = Vec::with_capacity(v.len());
+    let mut at: Vec<Option<usize>> = vec![None; first.len()];
+    for (c, &d) in v.iter().zip(&id) {
+        if let Some(p) = at[d] {
             let lp: Vec<Coord2d> = stack.drain(p..).collect();
-            for u in &lp {
-                at.remove(&key(u));
+            for u in stack_id.drain(p..) {
+                at[u] = None;
             }
             loops.push(lp);
         }
-        at.insert(key(c), stack.len());
+        at[d] = Some(stack.len());
         stack.push(*c);
+        stack_id.push(d);
     }
     if !stack.is_empty() {
         loops.push(stack);
@@ -392,7 +400,7 @@ mod tests {
     }
 
     /// A ring of up to 40 vertices drawn from a pool of 12 distinct points,
-    /// so repeats are frequent, nested and at the same vertex several
+    /// so repeats are frequent, nested, and at the same vertex several
     /// times; consecutive repeats are allowed in, to exercise the
     /// normalization.
     fn generated(g: &mut Lcg) -> CoordSeq {

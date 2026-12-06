@@ -1,25 +1,25 @@
 // src/ops/mod.rs
 
-//! Non-predicate geometric operations: area, length, validation, simplicity
-//! and vouched simplification ([`simplify`]).
+//! Non-predicate geometric operations, among them area, length, validation,
+//! simplicity, and vouched simplification ([`simplify`]).
 //!
-//! Constructive operations (offset, centroid, interior point and
+//! Constructive operations (offset, centroid, interior point, and
 //! tessellation, among others) are not here, because each returns
 //! coordinates that are not input coordinates.
 //!
-//! # Exactness contract
+//! # Guarantees
 //!
 //! These operations return `f64` measurements, not geometric verdicts, so they
-//! are approximate by nature. What each guarantees:
+//! are approximate by nature. The table states what each guarantees.
 //!
 //! | Function | Guarantee |
 //! |---|---|
 //! | [`signed_area_ring`], [`signed_area`], [`area`] | Computed as if in twice the working precision (Ogita-Rump-Oishi `Dot2`); see `area.rs` for the bound |
-//! | [`length`], [`ring_perimeter`], [`perimeter`], [`edge_length`], [`polygon_length`] | Compensated sum of `hypot` edge lengths; no proven bound, accuracy measured |
+//! | [`length`], [`ring_perimeter`], [`perimeter`], [`edge_length`], [`polygon_length`] | Compensated sum of correctly rounded `hypot` edge lengths; positive, within `(2u + u²)·L` per edge plus the sum's bound; see `ops::length` |
 //! | [`collection_area`], [`collection_length`] | Sum over the collection's elements (overlaps count twice); certified zero exactly when there is nothing to measure; bound composed from the terms'; see `ops::measure` |
-//! | [`simplify`] (methods on `Polygon`, `MultiPolygon`, `LineString`, `MultiLineString`) | Vertex choice is `f64`; a polygonal result is **vouched exactly** or refused, and a lineal result needs only its constructor's checks, since a line string may cross itself; see `ops::simplify` |
+//! | [`simplify`] (methods on `Polygon`, `MultiPolygon`, `LineString`, `MultiLineString`) | Every dropped vertex is within the tolerance of its chord, **decided exactly**; which vertex splits a chord is an `f64` choice; a polygonal result is **vouched exactly** or refused, and a lineal result needs only its constructor's checks, since a line string may cross itself; see `ops::simplify` |
 //! | [`simplify_vw()`] | Vertex choice is `f64` (effective areas, a selection rule); the result is **vouched exactly** by the constructors and `validity_issues`, or refused; see `ops::simplify_vw` |
-//! | [`simplify_preserve_topology`] (and its `_unvouched` form) | Vertex choice is `f64`; every topological check is **exact**, and the result is vouched exactly; see [`simplify_topology`] |
+//! | [`simplify_preserve_topology`] (and its `_unvouched` form) | The tolerance is **decided exactly**, as for `simplify`; every topological check is **exact**, and the result is vouched exactly; see [`simplify_topology`] |
 //! | [`validate()`], [`validate_line`], [`validate_multipolygon`], [`is_valid`], [`validity_issues`] | **Exact**: certified area sign for orientation, exact self-contact and ring placement by index, exact touch graph for a disconnected interior; every issue reported, none constructed; see `ops::validate` |
 //! | [`is_simple`] | **Exact**: OGC simplicity per type by exact orientation and coordinate comparison; see `ops::simple` |
 //! | [`split_pinches`] | **Exact**: vertices compared by stored bits, no coordinate constructed; the loops are runs of the ring's own edges; see `ops::pinch` |

@@ -23,7 +23,7 @@
 //! then rounded once. The second term is of order `m^2 * eps^2`, which is
 //! negligible next to `eps * sum(|terms|)` (the bound for a plain sum) for any
 //! realistic `m`. The shoelace area of a polygon far from the origin is the
-//! motivating case: the individual products are huge, the true area is small,
+//! motivating case. The individual products are huge, the true area is small,
 //! and a plain `f64` sum loses most or all of its significant digits to
 //! cancellation, while `Dot2` does not.
 //!

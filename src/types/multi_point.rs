@@ -3,6 +3,7 @@
 //! Multi-point geometry (`MultiPoint`).
 
 use crate::types::point::Point;
+use alloc::{vec, vec::Vec};
 
 /// A collection of zero or more [`Point`] values.
 ///

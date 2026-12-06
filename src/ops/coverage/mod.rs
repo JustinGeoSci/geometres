@@ -9,7 +9,7 @@
 //! Every operation in this module works on input that is **already exactly
 //! noded**: adjacent polygons share their vertices bit for bit, and lines meet
 //! only at shared endpoints. So every output coordinate is an input
-//! coordinate. Nothing is intersected, rounded or moved. The versions that
+//! coordinate. Nothing is intersected, rounded, or moved. The versions that
 //! node general input first, and therefore construct coordinates, belong to
 //! a constructive crate rather than this one.
 //!
@@ -22,7 +22,7 @@
 //! equality (`-0.0` equals `0.0`, as coordinates do everywhere in this
 //! crate).
 //!
-//! ## **Angular order at a vertex**
+//! ## Angular order at a vertex
 //!
 //! This is the one numerical primitive the module adds. The edges leaving a
 //! vertex `v` are sorted *counterclockwise* from the `+x` direction:
@@ -75,6 +75,7 @@ mod tests;
 use crate::error::GeometryError;
 use crate::predicates::Relatable;
 use crate::types::{MultiLineString, MultiPolygon, Polygon};
+use alloc::vec::Vec;
 
 // ===========================================================================
 // Coverage validation
@@ -154,7 +155,7 @@ pub enum CoverageIssue {
 /// [`coverage_validate_with_gap`] to find narrow ones.
 ///
 /// Exact: overlaps by `relate`, edge identity by coordinate equality,
-/// collinearity and vertex-on-edge by `orient2d` on stored coordinates.
+/// collinearity, and vertex-on-edge by `orient2d` on stored coordinates.
 /// Candidate pairs come from a box index (no false negatives).
 ///
 /// ```
@@ -272,7 +273,7 @@ pub struct Polygonized {
 }
 
 /// The faces of the noded linework of `lines`, as polygons, with their
-/// by-products: dangles, cut edges and invalid rings.
+/// by-products: dangles, cut edges, and invalid rings.
 ///
 /// The linework is every segment of every line and ring in `lines`
 /// (points are ignored); identical segments, in either direction, are one

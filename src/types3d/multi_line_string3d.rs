@@ -6,6 +6,7 @@
 //! an infallible constructor over already-validated elements.
 
 use crate::types3d::LineString3d;
+use alloc::{vec, vec::Vec};
 
 /// A collection of zero or more 3D line strings.
 ///

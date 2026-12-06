@@ -5,6 +5,7 @@
 
 use crate::exact::kernel::{RingPlacement, place_ring};
 use crate::types::{CoordSeq, LinearRing, Polygon, parts_meet_only_at_points};
+use alloc::vec::Vec;
 
 use super::{ValidityIssue, validate};
 
